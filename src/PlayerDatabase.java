@@ -1,0 +1,355 @@
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Month;
+import java.time.Year;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+public final class PlayerDatabase {
+    private static final String SLEEPER_API = "https://api.sleeper.app/v1";
+    private volatile ArrayList<Player> players = new ArrayList<>();
+    private volatile String season = resolveSeason();
+    private volatile int currentWeek = 1;
+    private volatile String source = "Loading";
+    private volatile String dataNote = "Loading live NFL data.";
+
+    public PlayerDatabase() {
+        refresh();
+    }
+
+    public synchronized void refresh() {
+        ArrayList<Player> loadedPlayers = new ArrayList<>();
+        String loadedSeason = resolveSeason();
+        int week = 1;
+        String loadedSource = "Sleeper";
+        String note = "Live player and season stats from Sleeper.";
+        try {
+            Map<String, Object> state = object(fetchJson(SLEEPER_API + "/state/nfl"));
+            if (state.get("season") != null) {
+                loadedSeason = String.valueOf(state.get("season"));
+            }
+            week = Math.max(1, (int) number(state.get("week"), 1.0));
+
+            Map<String, Object> playerPayload = object(fetchJson(SLEEPER_API + "/players/nfl"));
+            Map<String, Object> seasonStats = object(fetchJson(
+                    SLEEPER_API + "/stats/nfl/regular/" + loadedSeason));
+            Map<String, Map<String, Object>> recentStats = loadRecentStats(loadedSeason, week);
+            loadedPlayers.addAll(buildPlayers(playerPayload, seasonStats, recentStats));
+        } catch (Exception exception) {
+            if (!players.isEmpty()) {
+                dataNote = "Live refresh failed; showing the last successful player feed.";
+                System.err.println("Live NFL data refresh failed: " + exception.getMessage());
+                return;
+            }
+            loadedPlayers.addAll(createSamplePlayers());
+            loadedSource = "Sample fallback";
+            note = "Sleeper data could not be reached. Showing sample players instead.";
+            System.err.println("Live NFL data unavailable: " + exception.getMessage());
+        }
+
+        Collections.sort(loadedPlayers);
+        players = loadedPlayers;
+        season = loadedSeason;
+        currentWeek = week;
+        source = loadedSource;
+        dataNote = note;
+    }
+
+    public List<Player> getPlayers(String position, String search, ScoringFormat format, int limit) {
+        ArrayList<Player> matches = new ArrayList<>();
+        String normalizedPosition = position == null ? "ALL" : position.toUpperCase(Locale.ROOT);
+        String normalizedSearch = search == null ? "" : search.toLowerCase(Locale.ROOT);
+        for (Player player : players) {
+            boolean positionMatch = normalizedPosition.equals("ALL")
+                    || normalizedPosition.equals(player.getPosition());
+            boolean searchMatch = normalizedSearch.isEmpty()
+                    || player.getName().toLowerCase(Locale.ROOT).contains(normalizedSearch)
+                    || player.getTeam().toLowerCase(Locale.ROOT).contains(normalizedSearch);
+            if (positionMatch && searchMatch) {
+                matches.add(player);
+            }
+        }
+        matches.sort(Comparator.comparingDouble(
+                (Player player) -> player.getRating(format)).reversed());
+        if (limit > 0 && matches.size() > limit) {
+            return new ArrayList<>(matches.subList(0, limit));
+        }
+        return matches;
+    }
+
+    public Player findPlayer(String id) {
+        for (Player player : players) {
+            if (player.getId().equals(id)) {
+                return player;
+            }
+        }
+        return null;
+    }
+
+    public List<Player> getPlayers() {
+        return new ArrayList<>(players);
+    }
+
+    public int size() {
+        return players.size();
+    }
+
+    public String getSeason() {
+        return season;
+    }
+
+    public int getCurrentWeek() {
+        return currentWeek;
+    }
+
+    public String getSource() {
+        return source;
+    }
+
+    public String getDataNote() {
+        return dataNote;
+    }
+
+    private static String resolveSeason() {
+        int year = Year.now().getValue();
+        Month month = Month.from(java.time.LocalDate.now());
+        if (month.getValue() <= Month.JULY.getValue()) {
+            year--;
+        }
+        return String.valueOf(year);
+    }
+
+    private static Map<String, Map<String, Object>> loadRecentStats(
+            String season, int currentWeek) {
+        Map<String, Map<String, Object>> accumulated = new LinkedHashMap<>();
+        int lastCompletedWeek = currentWeek - 1;
+        int firstWeek = Math.max(1, lastCompletedWeek - 2);
+        if (lastCompletedWeek < 1) {
+            return accumulated;
+        }
+        for (int week = firstWeek; week <= lastCompletedWeek; week++) {
+            Map<String, Object> weeklyStats;
+            try {
+                weeklyStats = object(fetchJson(
+                        SLEEPER_API + "/stats/nfl/regular/" + season + "/" + week));
+            } catch (Exception exception) {
+                System.err.println("Recent-week stats unavailable for week " + week + ": "
+                        + exception.getMessage());
+                continue;
+            }
+            for (Map.Entry<String, Object> entry : weeklyStats.entrySet()) {
+                Map<String, Object> weekly = object(entry.getValue());
+                if (weekly.isEmpty()) {
+                    continue;
+                }
+                Map<String, Object> totals = accumulated.computeIfAbsent(
+                        entry.getKey(), ignored -> new LinkedHashMap<>());
+                add(totals, "pts_std", number(weekly.get("pts_std"), 0.0));
+                add(totals, "pts_half_ppr", number(weekly.get("pts_half_ppr"), 0.0));
+                add(totals, "pts_ppr", number(weekly.get("pts_ppr"), 0.0));
+                add(totals, "rec", number(weekly.get("rec"), 0.0));
+                add(totals, "games", number(weekly.get("gms_active"), 1.0));
+            }
+        }
+        return accumulated;
+    }
+
+    private static ArrayList<Player> buildPlayers(
+            Map<String, Object> playerPayload,
+            Map<String, Object> seasonStats,
+            Map<String, Map<String, Object>> recentStats) {
+        ArrayList<Player> result = new ArrayList<>();
+        for (Map.Entry<String, Object> entry : playerPayload.entrySet()) {
+            Map<String, Object> data = object(entry.getValue());
+            String position = text(data.get("position"), "");
+            if (!Boolean.TRUE.equals(data.get("active"))
+                    || !List.of("QB", "RB", "WR", "TE").contains(position)) {
+                continue;
+            }
+            Map<String, Object> stats = object(seasonStats.get(entry.getKey()));
+            Map<String, Object> recent = recentStats.getOrDefault(entry.getKey(), Collections.emptyMap());
+            double games = number(stats.get("gms_active"), number(stats.get("gp"), 0.0));
+            double seasonStandard = scoringPoints(stats, "pts_std", 0.0);
+            double seasonHalfPpr = scoringPoints(stats, "pts_half_ppr", seasonStandard);
+            double seasonPpr = scoringPoints(stats, "pts_ppr", seasonHalfPpr);
+            double recentGames = number(recent.get("games"), 0.0);
+            boolean recentAvailable = recentGames > 0.0;
+            double recentHalfPpr = number(recent.get("pts_half_ppr"), 0.0);
+            double receptions = number(stats.get("rec"), 0.0);
+            double rushAttempts = number(stats.get("rush_att"), 0.0);
+            double targets = number(stats.get("rec_tgt"), 0.0);
+            double passAttempts = number(stats.get("pass_att"), 0.0);
+            double touchdowns = number(stats.get("pass_td"), 0.0)
+                    + number(stats.get("rush_td"), 0.0)
+                    + number(stats.get("rec_td"), 0.0);
+            double turnovers = number(stats.get("pass_int"), 0.0)
+                    + number(stats.get("fum_lost"), 0.0);
+            double opportunity;
+            if (position.equals("QB")) {
+                opportunity = passAttempts + rushAttempts;
+            } else if (position.equals("RB")) {
+                opportunity = rushAttempts + targets;
+            } else {
+                opportunity = targets;
+            }
+
+            String name = text(data.get("full_name"), "");
+            if (name.isEmpty()) {
+                name = (text(data.get("first_name"), "") + " "
+                        + text(data.get("last_name"), "")).trim();
+            }
+            Player player = createPlayer(
+                    entry.getKey(),
+                    name,
+                    text(data.get("team"), "FA"),
+                    position,
+                    text(data.get("injury_status"), ""),
+                    (int) number(data.get("years_exp"), 99.0),
+                    games,
+                    seasonStandard,
+                    seasonHalfPpr,
+                    seasonPpr,
+                    receptions,
+                    rushAttempts,
+                    targets,
+                    passAttempts,
+                    touchdowns,
+                    turnovers,
+                    recentHalfPpr,
+                    recentGames,
+                    number(recent.get("rec"), 0.0),
+                    opportunity,
+                    recentAvailable);
+            result.add(player);
+        }
+        return result;
+    }
+
+    private static Player createPlayer(
+            String id, String name, String team, String position, String injuryStatus,
+            int yearsExperience,
+            double games, double standard, double halfPpr, double ppr, double receptions,
+            double rushAttempts, double targets, double passAttempts, double touchdowns,
+            double turnovers, double recentPoints, double recentGames, double recentReceptions,
+            double opportunity, boolean recentAvailable) {
+        if (position.equals("QB")) {
+            return new Quarterback(id, name, team, injuryStatus, yearsExperience, games, standard, halfPpr,
+                    ppr, receptions, rushAttempts, targets, passAttempts, touchdowns,
+                    turnovers, recentPoints, recentGames, recentReceptions, opportunity,
+                    recentAvailable);
+        }
+        if (position.equals("RB")) {
+            return new RunningBack(id, name, team, injuryStatus, yearsExperience, games, standard, halfPpr,
+                    ppr, receptions, rushAttempts, targets, passAttempts, touchdowns,
+                    turnovers, recentPoints, recentGames, recentReceptions, opportunity,
+                    recentAvailable);
+        }
+        if (position.equals("WR")) {
+            return new WideReceiver(id, name, team, injuryStatus, yearsExperience, games, standard, halfPpr,
+                    ppr, receptions, rushAttempts, targets, passAttempts, touchdowns,
+                    turnovers, recentPoints, recentGames, recentReceptions, opportunity,
+                    recentAvailable);
+        }
+        return new TightEnd(id, name, team, injuryStatus, yearsExperience, games, standard, halfPpr,
+                ppr, receptions, rushAttempts, targets, passAttempts, touchdowns,
+                turnovers, recentPoints, recentGames, recentReceptions, opportunity,
+                recentAvailable);
+    }
+
+    private static double scoringPoints(Map<String, Object> stats, String key, double fallback) {
+        if (stats.containsKey(key)) {
+            return number(stats.get(key), fallback);
+        }
+        double result = number(stats.get("pass_yd"), 0.0) / 25.0
+                + number(stats.get("pass_td"), 0.0) * 4.0
+                - number(stats.get("pass_int"), 0.0) * 2.0
+                + number(stats.get("rush_yd"), 0.0) / 10.0
+                + number(stats.get("rush_td"), 0.0) * 6.0
+                + number(stats.get("rec_yd"), 0.0) / 10.0
+                + number(stats.get("rec_td"), 0.0) * 6.0
+                - number(stats.get("fum_lost"), 0.0) * 2.0;
+        if (key.equals("pts_half_ppr")) {
+            result += number(stats.get("rec"), 0.0) * 0.5;
+        } else if (key.equals("pts_ppr")) {
+            result += number(stats.get("rec"), 0.0);
+        }
+        return result == 0.0 ? fallback : result;
+    }
+
+    private static Object fetchJson(String address) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) URI.create(address).toURL().openConnection();
+        connection.setRequestMethod("GET");
+        connection.setConnectTimeout(12000);
+        connection.setReadTimeout(20000);
+        connection.setRequestProperty("User-Agent", "FantasyFootballRookieRater/1.0");
+        connection.setRequestProperty("Accept", "application/json");
+        try {
+            int status = connection.getResponseCode();
+            InputStream stream = status >= 200 && status < 300
+                    ? connection.getInputStream() : connection.getErrorStream();
+            if (status < 200 || status >= 300) {
+                throw new IllegalStateException("Data API returned HTTP " + status + ".");
+            }
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    body.append(line);
+                }
+            }
+            return JsonParser.parse(body.toString());
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static Map<String, Object> object(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                result.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
+            return result;
+        }
+        return Collections.emptyMap();
+    }
+
+    private static String text(Object value, String fallback) {
+        return value == null ? fallback : String.valueOf(value);
+    }
+
+    private static double number(Object value, double fallback) {
+        return value instanceof Number number ? number.doubleValue() : fallback;
+    }
+
+    private static void add(Map<String, Object> totals, String key, double value) {
+        totals.put(key, number(totals.get(key), 0.0) + value);
+    }
+
+    private static ArrayList<Player> createSamplePlayers() {
+        ArrayList<Player> sample = new ArrayList<>();
+        sample.add(new Quarterback("sample-qb", "Josh Allen", "BUF", "", 8, 12,
+                271.4, 271.9, 272.4, 1, 81, 1, 354, 27, 13,
+                72, 3, 1, 436, true));
+        sample.add(new RunningBack("sample-rb", "Bijan Robinson", "ATL", "", 3, 12,
+                196.2, 217.7, 239.2, 43, 227, 58, 0, 8, 5,
+                52, 3, 13, 285, true));
+        sample.add(new WideReceiver("sample-wr", "Amon-Ra St. Brown", "DET", "", 4, 12,
+                148.8, 190.3, 231.8, 83, 2, 116, 0, 8, 2,
+                43, 3, 83, 118, true));
+        sample.add(new TightEnd("sample-te", "George Kittle", "SF", "", 8, 12,
+                115, 145, 175, 45, 0, 68, 0, 7, 1,
+                30, 3, 45, 68, true));
+        return sample;
+    }
+}

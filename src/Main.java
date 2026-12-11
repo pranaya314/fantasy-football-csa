@@ -1,0 +1,256 @@
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+public class Main {
+    private static PlayerDatabase database;
+
+    public static void main(String[] args) throws IOException {
+        database = new PlayerDatabase();
+        int port = Integer.parseInt(System.getenv().getOrDefault("PORT", "8080"));
+        HttpServer server = HttpServer.create(new InetSocketAddress("0.0.0.0", port), 0);
+        server.createContext("/", Main::handleRequest);
+        server.setExecutor(Executors.newFixedThreadPool(8));
+        ScheduledExecutorService refreshExecutor = Executors.newSingleThreadScheduledExecutor(task -> {
+            Thread thread = new Thread(task, "nfl-player-refresh");
+            thread.setDaemon(true);
+            return thread;
+        });
+        refreshExecutor.scheduleWithFixedDelay(database::refresh, 30, 30, TimeUnit.MINUTES);
+        server.start();
+        System.out.println("Fantasy Football Rookie Rater listening on port " + port);
+        System.out.println(database.getDataNote() + " Players loaded: " + database.size());
+    }
+
+    private static void handleRequest(HttpExchange exchange) throws IOException {
+        try {
+            String path = exchange.getRequestURI().getPath();
+            if (path.equals("/") || path.equals("/index.html")) {
+                serveDashboard(exchange);
+            } else if (path.equals("/api/health")) {
+                sendJson(exchange, 200, "{\"status\":\"ok\",\"players\":"
+                        + database.size() + ",\"season\":\"" + escape(database.getSeason())
+                        + "\",\"week\":" + database.getCurrentWeek() + "}");
+            } else if (path.equals("/api/players")) {
+                servePlayers(exchange);
+            } else if (path.startsWith("/api/players/")) {
+                servePlayer(exchange, path.substring("/api/players/".length()));
+            } else if (path.equals("/api/compare")) {
+                serveComparison(exchange);
+            } else {
+                sendJson(exchange, 404, "{\"error\":\"Not found\"}");
+            }
+        } catch (IllegalArgumentException exception) {
+            sendJson(exchange, 400, "{\"error\":\"" + escape(exception.getMessage()) + "\"}");
+        } catch (Exception exception) {
+            exception.printStackTrace(System.err);
+            sendJson(exchange, 500, "{\"error\":\"The server could not complete this request.\"}");
+        } finally {
+            exchange.close();
+        }
+    }
+
+    private static void serveDashboard(HttpExchange exchange) throws IOException {
+        if (!exchange.getRequestMethod().equals("GET")) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        Path page = Path.of("web", "index.html");
+        if (!Files.exists(page)) {
+            sendJson(exchange, 500, "{\"error\":\"Dashboard file is missing.\"}");
+            return;
+        }
+        byte[] content = Files.readAllBytes(page);
+        exchange.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        exchange.sendResponseHeaders(200, content.length);
+        exchange.getResponseBody().write(content);
+    }
+
+    private static void servePlayers(HttpExchange exchange) throws IOException {
+        if (!exchange.getRequestMethod().equals("GET")) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+        String position = query.getOrDefault("pos", "ALL").toUpperCase(Locale.ROOT);
+        if (!List.of("ALL", "QB", "RB", "WR", "TE").contains(position)) {
+            throw new IllegalArgumentException("pos must be ALL, QB, RB, WR, or TE.");
+        }
+        ScoringFormat format = parseFormat(query.getOrDefault("format", "HALF_PPR"));
+        String search = query.getOrDefault("q", "");
+        int limit = parseLimit(query.getOrDefault("limit", "500"));
+        List<Player> matches = database.getPlayers(position, search, format, limit);
+        StringBuilder json = new StringBuilder("{\"season\":\"")
+                .append(escape(database.getSeason()))
+                .append("\",\"week\":").append(database.getCurrentWeek())
+                .append(",\"source\":\"").append(escape(database.getSource()))
+                .append("\",\"note\":\"").append(escape(database.getDataNote()))
+                .append("\",\"format\":\"").append(format.name())
+                .append("\",\"count\":").append(matches.size()).append(",\"players\":[");
+        for (int i = 0; i < matches.size(); i++) {
+            if (i > 0) {
+                json.append(',');
+            }
+            appendPlayer(json, matches.get(i), format);
+        }
+        json.append("]}");
+        sendJson(exchange, 200, json.toString());
+    }
+
+    private static void servePlayer(HttpExchange exchange, String playerId) throws IOException {
+        if (!exchange.getRequestMethod().equals("GET")) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+        ScoringFormat format = parseFormat(query.getOrDefault("format", "HALF_PPR"));
+        Player player = database.findPlayer(playerId);
+        if (player == null) {
+            sendJson(exchange, 404, "{\"error\":\"Player not found\"}");
+            return;
+        }
+        StringBuilder json = new StringBuilder();
+        appendPlayer(json, player, format);
+        sendJson(exchange, 200, json.toString());
+    }
+
+    private static void serveComparison(HttpExchange exchange) throws IOException {
+        if (!exchange.getRequestMethod().equals("GET")) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+        String firstId = query.get("a");
+        String secondId = query.get("b");
+        if (firstId == null || secondId == null) {
+            throw new IllegalArgumentException("Provide both player IDs as a and b.");
+        }
+        ScoringFormat format = parseFormat(query.getOrDefault("format", "HALF_PPR"));
+        Player first = database.findPlayer(firstId);
+        Player second = database.findPlayer(secondId);
+        if (first == null || second == null) {
+            sendJson(exchange, 404, "{\"error\":\"One or both players were not found.\"}");
+            return;
+        }
+        String winner = first.getRating(format) == second.getRating(format)
+                ? "TIE" : first.getRating(format) > second.getRating(format)
+                ? first.getId() : second.getId();
+        StringBuilder json = new StringBuilder("{\"winner\":\"")
+                .append(escape(winner)).append("\",\"players\":[");
+        appendPlayer(json, first, format);
+        json.append(',');
+        appendPlayer(json, second, format);
+        json.append("]}");
+        sendJson(exchange, 200, json.toString());
+    }
+
+    private static ScoringFormat parseFormat(String value) {
+        try {
+            return ScoringFormat.valueOf(value.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException(
+                    "format must be STANDARD, HALF_PPR, FULL_PPR, or PPR.");
+        }
+    }
+
+    private static int parseLimit(String value) {
+        try {
+            int limit = Integer.parseInt(value);
+            if (limit < 1 || limit > 5000) {
+                throw new IllegalArgumentException("limit must be between 1 and 5000.");
+            }
+            return limit;
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException("limit must be a whole number.");
+        }
+    }
+
+    private static Map<String, String> parseQuery(String queryString) {
+        Map<String, String> query = new HashMap<>();
+        if (queryString == null || queryString.isEmpty()) {
+            return query;
+        }
+        for (String pair : queryString.split("&")) {
+            int separator = pair.indexOf('=');
+            String key = separator < 0 ? pair : pair.substring(0, separator);
+            String value = separator < 0 ? "" : pair.substring(separator + 1);
+            query.put(decode(key), decode(value));
+        }
+        return query;
+    }
+
+    private static String decode(String value) {
+        return URLDecoder.decode(value, StandardCharsets.UTF_8);
+    }
+
+    private static void appendPlayer(StringBuilder json, Player player, ScoringFormat format) {
+        json.append('{')
+                .append("\"id\":\"").append(escape(player.getId())).append("\",")
+                .append("\"name\":\"").append(escape(player.getName())).append("\",")
+                .append("\"team\":\"").append(escape(player.getTeam())).append("\",")
+                .append("\"position\":\"").append(escape(player.getPosition())).append("\",")
+                .append("\"injuryStatus\":\"").append(escape(player.getInjuryStatus())).append("\",")
+                .append("\"yearsExperience\":").append(player.getYearsExperience()).append(',')
+                .append("\"rookie\":").append(player.isRookie()).append(',')
+                .append("\"games\":").append(number(player.getGames())).append(',')
+                .append("\"rating\":").append(number(player.getRating(format))).append(',')
+                .append("\"floorRating\":").append(number(player.getFloorRating(format))).append(',')
+                .append("\"ceilingRating\":").append(number(player.getCeilingRating(format))).append(',')
+                .append("\"volatilityScore\":").append(number(player.getVolatilityScore())).append(',')
+                .append("\"seasonPPG\":").append(number(player.getSeasonPpg(format))).append(',')
+                .append("\"recentPointsPerGame\":").append(number(player.getRecentPpg(format))).append(',')
+                .append("\"recentDataAvailable\":").append(player.hasRecentData()).append(',')
+                .append("\"momentumDifference\":").append(number(player.getMomentumDifference(format))).append(',')
+                .append("\"marketMomentum\":\"").append(player.getMarketMomentum(format)).append("\",")
+                .append("\"verdict\":\"").append(player.getVerdict(format)).append("\",")
+                .append("\"scoutTakeaway\":\"").append(escape(player.getScoutTakeaway(format))).append("\"}");
+    }
+
+    private static String number(double value) {
+        return String.format(Locale.US, "%.1f", value);
+    }
+
+    private static String escape(String value) {
+        StringBuilder escaped = new StringBuilder();
+        for (int i = 0; i < value.length(); i++) {
+            char character = value.charAt(i);
+            if (character == '"') {
+                escaped.append("\\\"");
+            } else if (character == '\\') {
+                escaped.append("\\\\");
+            } else if (character == '\n') {
+                escaped.append("\\n");
+            } else if (character == '\r') {
+                escaped.append("\\r");
+            } else if (character == '\t') {
+                escaped.append("\\t");
+            } else if (character < 0x20) {
+                escaped.append(String.format(Locale.US, "\\u%04x", (int) character));
+            } else {
+                escaped.append(character);
+            }
+        }
+        return escaped.toString();
+    }
+
+    private static void sendJson(HttpExchange exchange, int status, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        exchange.sendResponseHeaders(status, bytes.length);
+        exchange.getResponseBody().write(bytes);
+    }
+}

@@ -1,1 +1,53 @@
-# fantasy-football-csa
+# Fantasy Football Rookie Rater
+
+A dependency-free Java 17 fantasy football rating demo with a Bootstrap 5 dashboard.
+It loads active NFL quarterbacks, running backs, wide receivers, and tight ends plus
+season and completed-week stats from Sleeper's public NFL API. If the feed is unavailable,
+the app starts with a small labeled sample dataset.
+
+## Run locally
+
+```bash
+javac -d out src/*.java
+java -cp out Main
+```
+
+Open <http://localhost:8080>. The server uses Render's `PORT` environment variable when set.
+Player and stat data is refreshed by the server every 30 minutes, and the dashboard polls
+for updates every 15 minutes. Java 17 or newer is required. No Python packages, Maven,
+or Gradle are used.
+
+## API
+
+- `GET /api/health`
+- `GET /api/players?pos=ALL&format=PPR`
+- `GET /api/players/{sleeper-player-id}?format=HALF_PPR`
+- `GET /api/compare?a={player-id}&b={player-id}&format=STANDARD`
+
+Scoring formats: `STANDARD`, `HALF_PPR`, `FULL_PPR`, and `PPR` (`PPR` is a full-PPR alias). Player queries also accept `q` and
+`limit`. The API returns season PPG, recent completed-three-week PPG, momentum, a
+0.0–99.9 rating, floor/ceiling ratings, volatility, verdict, and an explanation.
+
+## Tests
+
+```bash
+javac -d out src/*.java test/*.java
+java -cp out ModelTests
+```
+
+## Render deployment
+
+Create a Render Web Service from this repository and choose **Docker**. The included
+Dockerfile compiles with JDK 17 and starts the server on Render's assigned port.
+
+## AP CSA concepts
+
+- **Inheritance:** `Player` is extended by the QB, RB, WR, and TE classes.
+- **Polymorphism:** position-specific subclasses implement adjustments and volatility.
+- **Encapsulation:** player data is private and exposed through methods.
+- **ArrayList algorithms:** the database filters and sorts player collections.
+- **Comparable:** `Player` implements `Comparable<Player>` for rating-based sorting.
+
+Ratings and weekly ranges are educational estimates based on public historical/current
+stats, not official projections or guarantees. The current public feed does not supply
+every advanced statistic or proprietary projection model.

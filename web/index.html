@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#090d16">
+    <title>Rookie Rater | Fantasy Football Market</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <style>
+        :root {
+            color-scheme: dark;
+            --canvas: #090d16;
+            --card: #d1258f;
+            --card-hi: #090d16;
+            --line: rgba(255,255,255,.08);
+            --muted: #91a0b6;
+            --green: #d1258f;
+            --red: #ef4444;
+            --amber: #fbbf24;
+            --blue: #60a5fa;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background:
+                radial-gradient(ellipse at 70% -15%, rgba(16,185,129,.12), transparent 36rem),
+                var(--canvas);
+            color: #edf2fa;
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+        .navbar { background: rgba(9,13,22,.92); border-bottom: 1px solid var(--line); backdrop-filter: blur(14px); }
+        .brand-mark { color: var(--green); }
+        .market-label, .eyebrow { color: var(--muted); font-size: .72rem; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
+        .ticker-wrap { overflow: hidden; border-bottom: 1px solid var(--line); background: #0c121d; }
+        .ticker { display: flex; width: max-content; animation: ticker-scroll 70s linear infinite; }
+        .ticker:hover { animation-play-state: paused; }
+        .ticker-item { display: flex; align-items: center; gap: .55rem; padding: .68rem 1.25rem; border-right: 1px solid var(--line); white-space: nowrap; font-size: .78rem; }
+        .ticker-item strong { color: #f3f6fb; }
+        @keyframes ticker-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+        .hero { padding: 2rem 0 1.4rem; }
+        .hero h1 { font-size: clamp(2rem, 5vw, 3.5rem); font-weight: 850; letter-spacing: -.055em; line-height: 1; }
+        .hero h1 span { color: var(--green); }
+        .hero-copy { max-width: 630px; color: var(--muted); }
+        .stat-chip { border: 1px solid var(--line); border-radius: 999px; background: rgba(17,24,39,.76); padding: .6rem .85rem; color: #cbd5e1; font-size: .78rem; }
+        .control-deck { background: rgba(17,24,39,.85); border: 1px solid var(--line); border-radius: 16px; padding: .85rem; }
+        .form-control, .form-select { background-color: #0c121d; border-color: var(--line); color: #edf2fa; }
+        .form-control:focus, .form-select:focus { background-color: #0c121d; border-color: rgba(16,185,129,.6); color: #fff; box-shadow: 0 0 0 .2rem rgba(16,185,129,.12); }
+        .form-select option { background: #111827; }
+        .filter-btn { border: 1px solid var(--line); color: #bac6d6; background: #0d1420; border-radius: 10px; padding: .48rem .8rem; font-size: .82rem; font-weight: 700; }
+        .filter-btn:hover, .filter-btn.active { color: #06120d; background: var(--green); border-color: var(--green); }
+        .section-head { display:flex; align-items:end; justify-content:space-between; gap:1rem; margin: 1.8rem 0 1rem; }
+        .section-head h2 { font-size: 1.25rem; font-weight: 780; margin: 0; letter-spacing: -.02em; }
+        .player-card { height: 100%; background: linear-gradient(155deg, var(--card-hi), var(--card)); border: 1px solid var(--line); border-radius: 17px; padding: 1rem; transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; animation: arrive .35s ease both; }
+        .player-card:hover { transform: translateY(-4px); border-color: rgba(16,185,129,.38); box-shadow: 0 18px 42px rgba(0,0,0,.24); }
+        @keyframes arrive { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        .player-top { display:flex; justify-content:space-between; align-items:flex-start; gap:.7rem; }
+        .player-name { margin: .1rem 0 .25rem; font-size: 1.12rem; font-weight: 800; letter-spacing: -.025em; }
+        .player-meta { color: var(--muted); font-size: .76rem; }
+        .rating-wrap { text-align:right; min-width: 75px; }
+        .rating { font-variant-numeric: tabular-nums; font-size: 2rem; font-weight: 900; line-height: .98; letter-spacing: -.06em; color: var(--green); }
+        .rating-label { color: var(--muted); font-size: .62rem; font-weight: 750; letter-spacing: .1em; }
+        .verdict { display:inline-flex; align-items:center; gap:.35rem; padding:.32rem .55rem; border-radius:6px; font-size:.65rem; font-weight:850; letter-spacing:.075em; }
+        .verdict-start { background:rgba(16,185,129,.14); color:#52e0ad; }
+        .verdict-breakout { background:rgba(96,165,250,.15); color:#8ec5ff; }
+        .verdict-locked { background:rgba(251,191,36,.12); color:#fcd676; }
+        .verdict-risk { background:rgba(249,115,22,.14); color:#ffb27b; }
+        .verdict-bench { background:rgba(148,163,184,.12); color:#aab7ca; }
+        .takeaway { min-height: 2.45rem; margin: .75rem 0; color: #c2cddd; font-size: .82rem; line-height: 1.5; }
+        .range-labels { display:flex; justify-content:space-between; color:var(--muted); font-size:.68rem; }
+        .range-track { position:relative; height:7px; margin:.42rem 0 .9rem; border-radius:99px; background:#263347; }
+        .range-track:before { content:""; position:absolute; left:var(--floor); right:calc(100% - var(--ceiling)); height:100%; border-radius:99px; background:linear-gradient(90deg, #f59e0b, var(--green)); }
+        .range-track:after { content:""; position:absolute; left:var(--rating); top:-3px; width:13px; height:13px; border:2px solid #d1fae5; border-radius:50%; background:var(--green); box-shadow:0 0 12px rgba(16,185,129,.65); transform:translateX(-50%); }
+        .metrics { display:grid; grid-template-columns:repeat(3,1fr); gap:.45rem; }
+        .metric { padding:.48rem .5rem; border-radius:9px; background:rgba(5,9,16,.48); }
+        .metric b { display:block; font-size:.9rem; font-variant-numeric:tabular-nums; }
+        .metric span { color:var(--muted); font-size:.63rem; }
+        .momentum-up { color:var(--green)!important; }
+        .momentum-down { color:var(--red)!important; }
+        .momentum-flat { color:#b9c4d2!important; }
+        .card-actions { display:flex; justify-content:space-between; align-items:center; margin-top:.8rem; }
+        .btn-compare { color:#c6d3e2; border:1px solid var(--line); background:transparent; font-size:.74rem; }
+        .btn-compare:hover { color:#06120d; background:var(--green); border-color:var(--green); }
+        .inspector { background:var(--card); border:1px solid var(--line); border-radius:16px; }
+        .inspector summary { cursor:pointer; padding:1rem 1.1rem; font-weight:750; list-style:none; }
+        .inspector summary::-webkit-details-marker { display:none; }
+        .inspector-content { border-top:1px solid var(--line); padding:1rem 1.1rem; color:#b8c5d5; font-size:.87rem; line-height:1.75; }
+        .modal-content { background:#111827; border:1px solid var(--line); color:#edf2fa; }
+        .modal-header, .modal-footer { border-color:var(--line); }
+        .compare-rating { font-size:3rem; font-weight:900; color:var(--green); font-variant-numeric:tabular-nums; }
+        .loading { min-height:240px; display:grid; place-items:center; color:var(--muted); }
+        .muted { color:var(--muted); }
+        .footer-note { color:#728197; font-size:.74rem; }
+        .pulse { animation: pulse 1.4s ease-in-out infinite; }
+        @keyframes pulse { 50% { opacity:.45; } }
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms!important; animation-iteration-count:1!important; scroll-behavior:auto!important; transition-duration:.01ms!important; } }
+    </style>
+</head>
+<body>
+<nav class="navbar navbar-expand-lg sticky-top">
+    <div class="container py-1">
+        <a class="navbar-brand fw-bold" href="#"><i class="bi bi-activity brand-mark me-2"></i>ROOKIE<span class="brand-mark">RATER</span></a>
+        <div class="d-flex align-items-center gap-2 ms-auto">
+            <span class="market-label d-none d-sm-inline">LIVE PLAYER MARKET</span>
+            <span class="badge rounded-pill text-bg-success" id="connection"><i class="bi bi-broadcast me-1"></i>CONNECTING</span>
+        </div>
+    </div>
+</nav>
+<div class="ticker-wrap">
+    <div class="ticker" id="ticker"><div class="ticker-item"><span class="pulse">●</span> Loading market signals…</div></div>
+</div>
+
+<main class="container pb-5">
+    <header class="hero">
+        <div class="row align-items-end g-3">
+            <div class="col-lg-8">
+                <div class="eyebrow mb-2"><i class="bi bi-lightning-charge-fill brand-mark me-1"></i>Fantasy football intelligence</div>
+                <h1>Know the player.<br><span>Make the move.</span></h1>
+                <p class="hero-copy mt-3 mb-0">One clear rating, a plain-English scout read, and the signal behind the swing. Start simple; dig into the numbers when you’re ready.</p>
+            </div>
+            <div class="col-lg-4 d-flex flex-wrap gap-2 justify-content-lg-end">
+                <span class="stat-chip"><i class="bi bi-people me-1"></i><b id="player-count">—</b> players</span>
+                <span class="stat-chip"><i class="bi bi-calendar3 me-1"></i>Season <b id="season-label">—</b></span>
+                <span class="stat-chip"><i class="bi bi-bar-chart-line me-1"></i>Week <b id="week-label">—</b></span>
+            </div>
+        </div>
+    </header>
+
+    <section class="control-deck" aria-label="Player filters">
+        <div class="row g-2 align-items-center">
+            <div class="col-xl-4 col-lg-5">
+                <div class="input-group">
+                    <span class="input-group-text bg-transparent border-secondary-subtle"><i class="bi bi-search"></i></span>
+                    <input id="search" class="form-control" type="search" placeholder="Find a player or team…" autocomplete="off">
+                </div>
+            </div>
+            <div class="col-xl-4 col-lg-4 d-flex flex-wrap gap-2" id="position-filters">
+                <button class="filter-btn active" data-pos="ALL">All</button>
+                <button class="filter-btn" data-pos="QB">QB</button>
+                <button class="filter-btn" data-pos="RB">RB</button>
+                <button class="filter-btn" data-pos="WR">WR</button>
+                <button class="filter-btn" data-pos="TE">TE</button>
+                <button class="filter-btn" id="rookie-filter"><i class="bi bi-stars me-1"></i>Rookies</button>
+            </div>
+            <div class="col-xl-2 col-lg-2">
+                <select id="format" class="form-select" aria-label="Scoring format">
+                    <option value="HALF_PPR">Half PPR</option>
+                    <option value="PPR">Full PPR</option>
+                    <option value="STANDARD">Standard</option>
+                </select>
+            </div>
+            <div class="col-xl-2 col-lg-1">
+                <select id="sort" class="form-select" aria-label="Sort players">
+                    <option value="rating">Top rated</option>
+                    <option value="momentum">Momentum</option>
+                    <option value="ceiling">Ceiling</option>
+                    <option value="floor">Floor</option>
+                </select>
+            </div>
+        </div>
+    </section>
+
+    <div class="section-head">
+        <div>
+            <div class="eyebrow mb-1">The player board</div>
+            <h2 id="board-title">Top-rated players</h2>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <span class="muted small" id="result-count"></span>
+            <button class="btn btn-sm btn-outline-light" data-bs-toggle="modal" data-bs-target="#compareModal">
+                <i class="bi bi-lightning me-1"></i>Start / Sit
+            </button>
+        </div>
+    </div>
+    <div id="status-message" class="alert d-none" role="status"></div>
+    <div id="player-grid" class="row g-3">
+        <div class="loading col-12"><div class="text-center"><div class="spinner-border spinner-border-sm text-success mb-3"></div><div>Reading the market…</div></div></div>
+    </div>
+    <div class="text-center mt-4">
+        <button id="load-more" class="btn btn-outline-secondary d-none">Load more players</button>
+    </div>
+
+    <div class="row g-3 mt-4">
+        <div class="col-lg-6">
+            <details class="inspector h-100">
+                <summary><i class="bi bi-stars brand-mark me-2"></i>Rookie cheat sheet <i class="bi bi-chevron-down float-end muted"></i></summary>
+                <div class="inspector-content">
+                    <p class="mb-2"><b>Rookie</b> means a player in their first or second listed season of experience. Use the Rookie filter to find them, then read the rating alongside the volatility—not by itself.</p>
+                    <ul class="mb-0">
+                        <li><b>Higher floor:</b> workload and recent production support a steadier role.</li>
+                        <li><b>Higher ceiling:</b> there is room for a spike week, but outcomes can vary.</li>
+                        <li><b>Rising / Falling:</b> three completed weeks compared with the season average.</li>
+                        <li>Unknown player experience is not assumed to be rookie status.</li>
+                    </ul>
+                </div>
+            </details>
+        </div>
+        <div class="col-lg-6">
+            <details class="inspector h-100">
+                <summary><i class="bi bi-calculator brand-mark me-2"></i>How the rating works <i class="bi bi-chevron-down float-end muted"></i></summary>
+                <div class="inspector-content">
+                    <p class="mb-2">The 0–99.9 rating blends scoring pace, position-specific opportunity, position context, recent momentum, touchdown dependence, and turnovers. It is intentionally bounded; a number is a decision aid, not a guarantee.</p>
+                    <div class="row g-2">
+                        <div class="col-sm-6"><b>Base signal</b><br>Scoring pace × 3.35, capped at 78.</div>
+                        <div class="col-sm-6"><b>Opportunity</b><br>Touch, target, or passing workload.</div>
+                        <div class="col-sm-6"><b>Momentum</b><br>Recent 3-game PPG vs. season PPG, capped ±8.</div>
+                        <div class="col-sm-6"><b>Risk</b><br>Position volatility, TD dependency, and turnovers.</div>
+                    </div>
+                    <p class="footer-note mt-3 mb-0">Live stats are supplied by Sleeper. Weekly point ranges and ratings are estimates from this educational demo—not official projections or betting advice.</p>
+                </div>
+            </details>
+        </div>
+    </div>
+    <p class="footer-note mt-4 mb-0" id="data-note"></p>
+</main>
+
+<div class="modal fade" id="compareModal" tabindex="-1" aria-labelledby="compareTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div><div class="eyebrow">Head-to-head war room</div><h2 class="modal-title fs-5" id="compareTitle">Start / Sit comparison</h2></div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-5"><label class="form-label muted" for="compare-a">Player A</label><select class="form-select" id="compare-a"></select></div>
+                    <div class="col-md-5"><label class="form-label muted" for="compare-b">Player B</label><select class="form-select" id="compare-b"></select></div>
+                    <div class="col-md-2 d-flex align-items-end"><button class="btn btn-success w-100" id="compare-button">Compare</button></div>
+                </div>
+                <div id="compare-result" class="mt-4"></div>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    const state = { players: [], position: "ALL", rookies: false, page: 1, pageSize: 48 };
+    const $ = (selector) => document.querySelector(selector);
+    const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[char]);
+    const ratingText = (value) => Number(value || 0).toFixed(1);
+    const momentumClass = (momentum) => momentum === "RISING" ? "momentum-up"
+        : momentum === "FALLING" ? "momentum-down" : "momentum-flat";
+    const verdictClass = (verdict) => ({
+        "MUST START": "verdict-start", "LOCKED IN": "verdict-locked",
+        "BREAKOUT SURGE": "verdict-breakout", "HIGH-RISK FLEX": "verdict-risk",
+        "BENCH / SELL": "verdict-bench"
+    })[verdict] || "verdict-bench";
+
+    async function refreshPlayers() {
+        const format = $("#format").value;
+        const query = new URLSearchParams({ pos: state.position, format, limit: "5000" });
+        const search = $("#search").value.trim();
+        if (search) query.set("q", search);
+        $("#player-grid").innerHTML = '<div class="loading col-12"><div class="spinner-border spinner-border-sm text-success"></div></div>';
+        try {
+            const response = await fetch(`/api/players?${query}`);
+            if (!response.ok) throw new Error(`Player feed returned HTTP ${response.status}`);
+            const data = await response.json();
+            state.players = data.players || [];
+            state.page = 1;
+            $("#player-count").textContent = data.count.toLocaleString();
+            $("#season-label").textContent = data.season;
+            $("#week-label").textContent = data.week;
+            const isLive = data.source === "Sleeper";
+            $("#connection").className = `badge rounded-pill ${isLive ? "text-bg-success" : "text-bg-warning"}`;
+            $("#connection").innerHTML = isLive
+                ? '<i class="bi bi-broadcast me-1"></i>LIVE'
+                : '<i class="bi bi-exclamation-circle me-1"></i>SAMPLE';
+            $("#data-note").textContent = data.note;
+            renderTicker(state.players);
+            populateComparison();
+            renderPlayers();
+        } catch (error) {
+            $("#connection").className = "badge rounded-pill text-bg-danger";
+            $("#connection").textContent = "OFFLINE";
+            $("#player-grid").innerHTML = `<div class="col-12"><div class="alert alert-danger">${esc(error.message)}</div></div>`;
+        }
+    }
+
+    function renderTicker(players) {
+        const movers = players.filter((player) => player.marketMomentum !== "FLAT")
+            .sort((a, b) => Math.abs(b.momentumDifference) - Math.abs(a.momentumDifference))
+            .slice(0, 18);
+        const items = (movers.length ? movers : players.slice(0, 12)).map((player) => {
+            const rising = player.marketMomentum === "RISING";
+            const icon = rising ? "bi-arrow-up-right" : player.marketMomentum === "FALLING" ? "bi-arrow-down-right" : "bi-dash";
+            return `<div class="ticker-item"><i class="bi ${icon} ${momentumClass(player.marketMomentum)}"></i>
+                <strong>${esc(player.name)}</strong><span class="muted">${esc(player.position)} · ${esc(player.team)}</span>
+                <span class="${momentumClass(player.marketMomentum)}">${player.momentumDifference > 0 ? "+" : ""}${ratingText(player.momentumDifference)} PPG</span>
+            </div>`;
+        }).join("");
+        $("#ticker").innerHTML = items + items;
+    }
+
+    function visiblePlayers() {
+        let players = state.players.filter((player) => !state.rookies || player.rookie);
+        const sorting = $("#sort").value;
+        players.sort((a, b) => {
+            if (sorting === "momentum") return Math.abs(b.momentumDifference) - Math.abs(a.momentumDifference);
+            if (sorting === "ceiling") return b.ceilingRating - a.ceilingRating;
+            if (sorting === "floor") return b.floorRating - a.floorRating;
+            return b.rating - a.rating;
+        });
+        return players;
+    }
+
+    function renderPlayers() {
+        const players = visiblePlayers();
+        const shown = players.slice(0, state.page * state.pageSize);
+        $("#board-title").textContent = state.rookies ? "Rookie radar" :
+            state.position === "ALL" ? "Top-rated players" : `${state.position} player board`;
+        $("#result-count").textContent = `${shown.length} of ${players.length} players`;
+        $("#load-more").classList.toggle("d-none", shown.length >= players.length);
+        if (!shown.length) {
+            $("#player-grid").innerHTML = '<div class="col-12"><div class="alert alert-secondary">No players match these filters.</div></div>';
+            return;
+        }
+        $("#player-grid").innerHTML = shown.map((player, index) => {
+            const floor = Math.max(0, Math.min(100, player.floorRating));
+            const ceiling = Math.max(floor, Math.min(100, player.ceilingRating));
+            const rating = Math.max(0, Math.min(100, player.rating));
+            const direction = player.marketMomentum === "RISING" ? "bi-arrow-up-right"
+                : player.marketMomentum === "FALLING" ? "bi-arrow-down-right" : "bi-dash";
+            const injury = player.injuryStatus ? `<span class="badge text-bg-warning ms-1">${esc(player.injuryStatus)}</span>` : "";
+            return `<div class="col-12 col-md-6 col-xl-4">
+                <article class="player-card" style="animation-delay:${Math.min(index % 48, 12) * 22}ms">
+                    <div class="player-top">
+                        <div><div class="player-name">${esc(player.name)}</div>
+                            <div class="player-meta">${esc(player.position)} · ${esc(player.team)}${injury}${player.rookie ? ' <span class="badge text-bg-info ms-1">ROOKIE</span>' : ""}</div>
+                        </div>
+                        <div class="rating-wrap"><div class="rating">${ratingText(player.rating)}</div><div class="rating-label">SOVEREIGN RATING</div></div>
+                    </div>
+                    <div class="mt-3"><span class="verdict ${verdictClass(player.verdict)}">${esc(player.verdict)}</span></div>
+                    <p class="takeaway">${esc(player.scoutTakeaway)}</p>
+                    <div class="range-labels"><span>Floor ${ratingText(player.floorRating)}</span><span>Ceiling ${ratingText(player.ceilingRating)}</span></div>
+                    <div class="range-track" style="--floor:${floor}%;--ceiling:${ceiling}%;--rating:${rating}%"></div>
+                    <div class="metrics">
+                        <div class="metric"><b>${ratingText(player.seasonPPG)}</b><span>Season PPG</span></div>
+                        <div class="metric"><b class="${momentumClass(player.marketMomentum)}">${ratingText(player.recentPointsPerGame)}</b><span>${player.recentDataAvailable ? "Recent 3 PPG" : "Recent unavailable"}</span></div>
+                        <div class="metric"><b class="${momentumClass(player.marketMomentum)}"><i class="bi ${direction}"></i> ${player.momentumDifference > 0 ? "+" : ""}${ratingText(player.momentumDifference)}</b><span>Momentum</span></div>
+                    </div>
+                    <div class="card-actions">
+                        <span class="player-meta">Volatility <b>${ratingText(player.volatilityScore)}</b>/100</span>
+                        <button class="btn btn-sm btn-compare" data-compare="${esc(player.id)}"><i class="bi bi-arrow-left-right me-1"></i>Compare</button>
+                    </div>
+                </article>
+            </div>`;
+        }).join("");
+        document.querySelectorAll("[data-compare]").forEach((button) => {
+            button.addEventListener("click", () => {
+                $("#compare-a").value = button.dataset.compare;
+                bootstrap.Modal.getOrCreateInstance($("#compareModal")).show();
+            });
+        });
+    }
+
+    function populateComparison() {
+        const selectOptions = state.players.slice(0, 500).map((player) =>
+            `<option value="${esc(player.id)}">${esc(player.name)} · ${esc(player.position)} · ${esc(player.team)}</option>`
+        ).join("");
+        $("#compare-a").innerHTML = selectOptions;
+        $("#compare-b").innerHTML = selectOptions;
+        if (state.players.length > 1) $("#compare-b").selectedIndex = 1;
+    }
+
+    async function comparePlayers() {
+        const a = $("#compare-a").value;
+        const b = $("#compare-b").value;
+        if (!a || !b || a === b) {
+            $("#compare-result").innerHTML = '<div class="alert alert-warning">Choose two different players.</div>';
+            return;
+        }
+        const query = new URLSearchParams({ a, b, format: $("#format").value });
+        const response = await fetch(`/api/compare?${query}`);
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Unable to compare players.");
+        $("#compare-result").innerHTML = result.players.map((player) => `
+            <div class="d-flex justify-content-between align-items-center border-bottom border-secondary-subtle py-3">
+                <div><div class="fw-bold fs-5">${esc(player.name)}</div>
+                    <div class="muted small">${esc(player.position)} · ${esc(player.team)} · ${esc(player.verdict)}</div>
+                    <div class="small mt-1">${esc(player.scoutTakeaway)}</div>
+                </div>
+                <div class="compare-rating">${ratingText(player.rating)}</div>
+            </div>`).join("") + `<div class="alert alert-success mt-3 mb-0">Model edge: <b>${result.winner === "TIE" ? "Even match" : esc(result.players.find((player) => player.id === result.winner).name)}</b>. Use this as a guide—not a guaranteed start/sit call.</div>`;
+    }
+
+    let searchTimer;
+    $("#search").addEventListener("input", () => {
+        window.clearTimeout(searchTimer);
+        searchTimer = window.setTimeout(refreshPlayers, 250);
+    });
+    $("#format").addEventListener("change", refreshPlayers);
+    $("#sort").addEventListener("change", renderPlayers);
+    $("#position-filters").addEventListener("click", (event) => {
+        const button = event.target.closest("[data-pos]");
+        if (!button) return;
+        state.position = button.dataset.pos;
+        state.rookies = false;
+        $("#rookie-filter").classList.remove("active");
+        document.querySelectorAll("[data-pos]").forEach((item) => item.classList.toggle("active", item === button));
+        refreshPlayers();
+    });
+    $("#rookie-filter").addEventListener("click", () => {
+        state.rookies = !state.rookies;
+        $("#rookie-filter").classList.toggle("active", state.rookies);
+        renderPlayers();
+    });
+    $("#load-more").addEventListener("click", () => { state.page++; renderPlayers(); });
+    $("#compare-button").addEventListener("click", () => comparePlayers().catch((error) => {
+        $("#compare-result").innerHTML = `<div class="alert alert-danger">${esc(error.message)}</div>`;
+    }));
+    refreshPlayers();
+    window.setInterval(refreshPlayers, 15 * 60 * 1000);
+</script>
+</body>
+</html>
