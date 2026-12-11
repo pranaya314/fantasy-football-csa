@@ -55,6 +55,11 @@
         .player-card:hover { transform: translateY(-4px); border-color: rgba(16,185,129,.38); box-shadow: 0 18px 42px rgba(0,0,0,.24); }
         @keyframes arrive { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
         .player-top { display:flex; justify-content:space-between; align-items:flex-start; gap:.7rem; }
+        .player-info { display:flex; align-items:center; gap:.75rem; min-width:0; }
+        .player-avatar { position:relative; display:grid; place-items:center; flex:0 0 auto; overflow:hidden; border:1px solid var(--line); border-radius:50%; background:#172235; color:#d5f8eb; font-weight:800; }
+        .player-avatar img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+        .player-avatar-sm { width:32px; height:32px; font-size:.68rem; }
+        .player-avatar-md { width:52px; height:52px; font-size:.85rem; }
         .player-name { margin: .1rem 0 .25rem; font-size: 1.12rem; font-weight: 800; letter-spacing: -.025em; }
         .player-meta { color: var(--muted); font-size: .76rem; }
         .rating-wrap { text-align:right; min-width: 75px; }
@@ -279,6 +284,22 @@
         }
     }
 
+    function playerAvatar(player, size) {
+        const initials = player.name.trim().split(/\s+/).slice(0, 2)
+            .map((part) => part[0]).join("").toUpperCase() || "?";
+        return `<span class="player-avatar player-avatar-${size}" role="img" aria-label="${esc(player.name)}">
+            <span aria-hidden="true">${esc(initials)}</span>
+            <img data-headshot-id="${esc(player.id)}" alt="" loading="lazy" decoding="async">
+        </span>`;
+    }
+
+    function loadHeadshots(root) {
+        root.querySelectorAll(".player-avatar img[data-headshot-id]").forEach((image) => {
+            image.addEventListener("error", () => image.remove(), { once: true });
+            image.src = `https://sleepercdn.com/content/nfl/players/thumb/${encodeURIComponent(image.dataset.headshotId)}.jpg`;
+        });
+    }
+
     function renderTicker(players) {
         const movers = players.filter((player) => player.marketMomentum !== "FLAT")
             .sort((a, b) => Math.abs(b.momentumDifference) - Math.abs(a.momentumDifference))
@@ -286,12 +307,13 @@
         const items = (movers.length ? movers : players.slice(0, 12)).map((player) => {
             const rising = player.marketMomentum === "RISING";
             const icon = rising ? "bi-arrow-up-right" : player.marketMomentum === "FALLING" ? "bi-arrow-down-right" : "bi-dash";
-            return `<div class="ticker-item"><i class="bi ${icon} ${momentumClass(player.marketMomentum)}"></i>
+            return `<div class="ticker-item">${playerAvatar(player, "sm")}<i class="bi ${icon} ${momentumClass(player.marketMomentum)}"></i>
                 <strong>${esc(player.name)}</strong><span class="muted">${esc(player.position)} · ${esc(player.team)}</span>
                 <span class="${momentumClass(player.marketMomentum)}">${player.momentumDifference > 0 ? "+" : ""}${ratingText(player.momentumDifference)} PPG</span>
             </div>`;
         }).join("");
         $("#ticker").innerHTML = items + items;
+        loadHeadshots($("#ticker"));
     }
 
     function visiblePlayers() {
@@ -327,8 +349,10 @@
             return `<div class="col-12 col-md-6 col-xl-4">
                 <article class="player-card" style="animation-delay:${Math.min(index % 48, 12) * 22}ms">
                     <div class="player-top">
-                        <div><div class="player-name">${esc(player.name)}</div>
-                            <div class="player-meta">${esc(player.position)} · ${esc(player.team)}${injury}${player.rookie ? ' <span class="badge text-bg-info ms-1">ROOKIE</span>' : ""}</div>
+                        <div class="player-info">${playerAvatar(player, "md")}
+                            <div><div class="player-name">${esc(player.name)}</div>
+                                <div class="player-meta">${esc(player.position)} · ${esc(player.team)}${injury}${player.rookie ? ' <span class="badge text-bg-info ms-1">ROOKIE</span>' : ""}</div>
+                            </div>
                         </div>
                         <div class="rating-wrap"><div class="rating">${ratingText(player.rating)}</div><div class="rating-label">SOVEREIGN RATING</div></div>
                     </div>
@@ -348,6 +372,7 @@
                 </article>
             </div>`;
         }).join("");
+        loadHeadshots($("#player-grid"));
         document.querySelectorAll("[data-compare]").forEach((button) => {
             button.addEventListener("click", () => {
                 $("#compare-a").value = button.dataset.compare;
@@ -378,12 +403,16 @@
         if (!response.ok) throw new Error(result.error || "Unable to compare players.");
         $("#compare-result").innerHTML = result.players.map((player) => `
             <div class="d-flex justify-content-between align-items-center border-bottom border-secondary-subtle py-3">
-                <div><div class="fw-bold fs-5">${esc(player.name)}</div>
-                    <div class="muted small">${esc(player.position)} · ${esc(player.team)} · ${esc(player.verdict)}</div>
-                    <div class="small mt-1">${esc(player.scoutTakeaway)}</div>
+                <div class="d-flex align-items-center gap-3">
+                    ${playerAvatar(player, "md")}
+                    <div><div class="fw-bold fs-5">${esc(player.name)}</div>
+                        <div class="muted small">${esc(player.position)} · ${esc(player.team)} · ${esc(player.verdict)}</div>
+                        <div class="small mt-1">${esc(player.scoutTakeaway)}</div>
+                    </div>
                 </div>
                 <div class="compare-rating">${ratingText(player.rating)}</div>
             </div>`).join("") + `<div class="alert alert-success mt-3 mb-0">Model edge: <b>${result.winner === "TIE" ? "Even match" : esc(result.players.find((player) => player.id === result.winner).name)}</b>. Use this as a guide—not a guaranteed start/sit call.</div>`;
+        loadHeadshots($("#compare-result"));
     }
 
     let searchTimer;

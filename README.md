@@ -2,7 +2,8 @@
 
 A dependency-free Java 17 fantasy football rating demo with a Bootstrap 5 dashboard.
 It loads active NFL quarterbacks, running backs, wide receivers, and tight ends plus
-season and completed-week stats from Sleeper's public NFL API. If the feed is unavailable,
+season and completed-week stats from Sleeper's public NFL API. Player headshots load from
+Sleeper's CDN, with initials shown if an image is unavailable. If the feed is unavailable,
 the app starts with a small labeled sample dataset.
 
 ## Run locally

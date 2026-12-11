@@ -344,16 +344,16 @@ public final class PlayerDatabase {
 
     private static ArrayList<Player> createSamplePlayers() {
         ArrayList<Player> sample = new ArrayList<>();
-        sample.add(new Quarterback("sample-qb", "Josh Allen", "BUF", "", 8, 12,
+        sample.add(new Quarterback("4984", "Josh Allen", "BUF", "", 8, 12,
                 271.4, 271.9, 272.4, 1, 81, 1, 354, 27, 13,
                 72, 3, 1, 436, true));
-        sample.add(new RunningBack("sample-rb", "Bijan Robinson", "ATL", "", 3, 12,
+        sample.add(new RunningBack("9509", "Bijan Robinson", "ATL", "", 3, 12,
                 196.2, 217.7, 239.2, 43, 227, 58, 0, 8, 5,
                 52, 3, 13, 285, true));
-        sample.add(new WideReceiver("sample-wr", "Amon-Ra St. Brown", "DET", "", 4, 12,
+        sample.add(new WideReceiver("7547", "Amon-Ra St. Brown", "DET", "", 4, 12,
                 148.8, 190.3, 231.8, 83, 2, 116, 0, 8, 2,
                 43, 3, 83, 118, true));
-        sample.add(new TightEnd("sample-te", "George Kittle", "SF", "", 8, 12,
+        sample.add(new TightEnd("4217", "George Kittle", "SF", "", 8, 12,
                 115, 145, 175, 45, 0, 68, 0, 7, 1,
                 30, 3, 45, 68, true));
         return sample;
