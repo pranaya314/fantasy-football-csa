@@ -28,10 +28,13 @@ public class Main {
             thread.setDaemon(true);
             return thread;
         });
-        refreshExecutor.scheduleWithFixedDelay(database::refresh, 30, 30, TimeUnit.MINUTES);
         server.start();
         System.out.println("Fantasy Football Rookie Rater listening on port " + port);
         System.out.println(database.getDataNote() + " Players loaded: " + database.size());
+        Thread initialRefresh = new Thread(database::refresh, "nfl-player-initial-refresh");
+        initialRefresh.setDaemon(true);
+        initialRefresh.start();
+        refreshExecutor.scheduleWithFixedDelay(database::refresh, 30, 30, TimeUnit.MINUTES);
     }
 
     private static void handleRequest(HttpExchange exchange) throws IOException {

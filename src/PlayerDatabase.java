@@ -23,7 +23,9 @@ public final class PlayerDatabase {
     private volatile String dataNote = "Loading live NFL data.";
 
     public PlayerDatabase() {
-        refresh();
+        players = createSamplePlayers();
+        source = "Sample fallback";
+        dataNote = "Loading live NFL data. Showing sample players while the feed loads.";
     }
 
     public synchronized void refresh() {
@@ -39,13 +41,13 @@ public final class PlayerDatabase {
             }
             week = Math.max(1, (int) number(state.get("week"), 1.0));
 
-            Map<String, Object> playerPayload = object(fetchJson(SLEEPER_API + "/players/nfl"));
             Map<String, Object> seasonStats = object(fetchJson(
                     SLEEPER_API + "/stats/nfl/regular/" + loadedSeason));
             Map<String, Map<String, Object>> recentStats = loadRecentStats(loadedSeason, week);
+            String playerPayload = fetchJsonText(SLEEPER_API + "/players/nfl");
             loadedPlayers.addAll(buildPlayers(playerPayload, seasonStats, recentStats));
         } catch (Exception exception) {
-            if (!players.isEmpty()) {
+            if (!players.isEmpty() && source.equals("Sleeper")) {
                 dataNote = "Live refresh failed; showing the last successful player feed.";
                 System.err.println("Live NFL data refresh failed: " + exception.getMessage());
                 return;
@@ -164,19 +166,19 @@ public final class PlayerDatabase {
     }
 
     private static ArrayList<Player> buildPlayers(
-            Map<String, Object> playerPayload,
+            String playerPayload,
             Map<String, Object> seasonStats,
             Map<String, Map<String, Object>> recentStats) {
         ArrayList<Player> result = new ArrayList<>();
-        for (Map.Entry<String, Object> entry : playerPayload.entrySet()) {
-            Map<String, Object> data = object(entry.getValue());
+        JsonParser.forEachObjectEntry(playerPayload, (playerId, playerValue) -> {
+            Map<String, Object> data = object(playerValue);
             String position = text(data.get("position"), "");
             if (!Boolean.TRUE.equals(data.get("active"))
                     || !List.of("QB", "RB", "WR", "TE").contains(position)) {
-                continue;
+                return;
             }
-            Map<String, Object> stats = object(seasonStats.get(entry.getKey()));
-            Map<String, Object> recent = recentStats.getOrDefault(entry.getKey(), Collections.emptyMap());
+            Map<String, Object> stats = object(seasonStats.get(playerId));
+            Map<String, Object> recent = recentStats.getOrDefault(playerId, Collections.emptyMap());
             double games = number(stats.get("gms_active"), number(stats.get("gp"), 0.0));
             double seasonStandard = scoringPoints(stats, "pts_std", 0.0);
             double seasonHalfPpr = scoringPoints(stats, "pts_half_ppr", seasonStandard);
@@ -208,7 +210,7 @@ public final class PlayerDatabase {
                         + text(data.get("last_name"), "")).trim();
             }
             Player player = createPlayer(
-                    entry.getKey(),
+                    playerId,
                     name,
                     text(data.get("team"), "FA"),
                     position,
@@ -230,7 +232,7 @@ public final class PlayerDatabase {
                     opportunity,
                     recentAvailable);
             result.add(player);
-        }
+        });
         return result;
     }
 
@@ -286,6 +288,10 @@ public final class PlayerDatabase {
     }
 
     private static Object fetchJson(String address) throws Exception {
+        return JsonParser.parse(fetchJsonText(address));
+    }
+
+    private static String fetchJsonText(String address) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) URI.create(address).toURL().openConnection();
         connection.setRequestMethod("GET");
         connection.setConnectTimeout(12000);
@@ -307,7 +313,7 @@ public final class PlayerDatabase {
                     body.append(line);
                 }
             }
-            return JsonParser.parse(body.toString());
+            return body.toString();
         } finally {
             connection.disconnect();
         }

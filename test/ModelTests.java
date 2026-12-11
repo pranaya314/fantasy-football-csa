@@ -4,6 +4,8 @@ import java.util.Map;
 public class ModelTests {
     public static void main(String[] args) {
         testJsonEscapesAndNestedValues();
+        testJsonObjectEntries();
+        testPlayerDatabaseStartsWithSampleData();
         testScoringFormatChangesReceiverRating();
         testRatingsStayWithinRange();
         testComparableSortsHighestRatingFirst();
@@ -17,6 +19,25 @@ public class ModelTests {
         require("A\"B".equals(object.get("name")), "JSON string escaping failed.");
         require(Boolean.TRUE.equals(object.get("active")), "JSON boolean parsing failed.");
         require(((List<?>) object.get("stats")).size() == 3, "JSON array parsing failed.");
+    }
+
+    private static void testJsonObjectEntries() {
+        Map<String, Object> entries = new java.util.LinkedHashMap<>();
+        JsonParser.forEachObjectEntry(
+                "{\"first\":{\"value\":1},\"second\":[true,null]}",
+                entries::put);
+        require(entries.size() == 2, "Top-level JSON entries were not streamed.");
+        require(((Map<?, ?>) entries.get("first")).get("value").equals(1.0),
+                "Nested object was not parsed correctly.");
+        require(((List<?>) entries.get("second")).size() == 2,
+                "Nested array was not parsed correctly.");
+    }
+
+    private static void testPlayerDatabaseStartsWithSampleData() {
+        PlayerDatabase database = new PlayerDatabase();
+        require(database.size() > 0, "Player database should be available before live refresh.");
+        require("Sample fallback".equals(database.getSource()),
+                "Initial players should be identified as sample data.");
     }
 
     private static void testScoringFormatChangesReceiverRating() {

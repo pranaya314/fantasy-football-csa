@@ -2,6 +2,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 
 public final class JsonParser {
     private final String text;
@@ -19,6 +20,19 @@ public final class JsonParser {
             throw new IllegalArgumentException("Unexpected content after JSON value.");
         }
         return value;
+    }
+
+    public static void forEachObjectEntry(String text, BiConsumer<String, Object> consumer) {
+        JsonParser parser = new JsonParser(text);
+        parser.skipWhitespace();
+        if (parser.index >= text.length() || text.charAt(parser.index) != '{') {
+            throw new IllegalArgumentException("Expected a JSON object.");
+        }
+        parser.readObjectEntries(consumer);
+        parser.skipWhitespace();
+        if (parser.index != text.length()) {
+            throw new IllegalArgumentException("Unexpected content after JSON value.");
+        }
     }
 
     private Object readValue() {
@@ -48,10 +62,15 @@ public final class JsonParser {
 
     private Map<String, Object> readObject() {
         Map<String, Object> object = new LinkedHashMap<>();
+        readObjectEntries(object::put);
+        return object;
+    }
+
+    private void readObjectEntries(BiConsumer<String, Object> consumer) {
         index++;
         skipWhitespace();
         if (take('}')) {
-            return object;
+            return;
         }
         while (true) {
             skipWhitespace();
@@ -61,10 +80,10 @@ public final class JsonParser {
             String key = readString();
             skipWhitespace();
             require(':');
-            object.put(key, readValue());
+            consumer.accept(key, readValue());
             skipWhitespace();
             if (take('}')) {
-                return object;
+                return;
             }
             require(',');
         }

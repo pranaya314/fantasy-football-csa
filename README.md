@@ -38,7 +38,9 @@ java -cp out ModelTests
 ## Render deployment
 
 Create a Render Web Service from this repository and choose **Docker**. The included
-Dockerfile compiles with JDK 17 and starts the server on Render's assigned port.
+Dockerfile compiles with JDK 17 and starts the server on Render's assigned port. The
+server starts with labeled sample players, then loads live data in the background so
+an unavailable or slow Sleeper API does not block Render's health check.
 
 ## AP CSA concepts
 
