@@ -21,6 +21,7 @@ public final class PlayerDatabase {
     private volatile int currentWeek = 1;
     private volatile String source = "Loading";
     private volatile String dataNote = "Loading live NFL data.";
+    private volatile boolean loading = true;
 
     public PlayerDatabase() {
         players = createSamplePlayers();
@@ -50,6 +51,7 @@ public final class PlayerDatabase {
             if (!players.isEmpty() && source.equals("Sleeper")) {
                 dataNote = "Live refresh failed; showing the last successful player feed.";
                 System.err.println("Live NFL data refresh failed: " + exception.getMessage());
+                loading = false;
                 return;
             }
             loadedPlayers.addAll(createSamplePlayers());
@@ -64,6 +66,7 @@ public final class PlayerDatabase {
         currentWeek = week;
         source = loadedSource;
         dataNote = note;
+        loading = false;
     }
 
     public List<Player> getPlayers(String position, String search, ScoringFormat format, int limit) {
@@ -119,6 +122,11 @@ public final class PlayerDatabase {
 
     public String getDataNote() {
         return dataNote;
+    }
+
+    /** True until the first attempt to load live data has finished (success or failure). */
+    public boolean isLoading() {
+        return loading;
     }
 
     private static String resolveSeason() {

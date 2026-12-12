@@ -101,7 +101,8 @@ public class Main {
                 .append("\",\"week\":").append(database.getCurrentWeek())
                 .append(",\"source\":\"").append(escape(database.getSource()))
                 .append("\",\"note\":\"").append(escape(database.getDataNote()))
-                .append("\",\"format\":\"").append(format.name())
+                .append("\",\"loading\":").append(database.isLoading())
+                .append(",\"format\":\"").append(format.name())
                 .append("\",\"count\":").append(matches.size()).append(",\"players\":[");
         for (int i = 0; i < matches.size(); i++) {
             if (i > 0) {

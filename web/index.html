@@ -253,12 +253,17 @@
         "BENCH / SELL": "verdict-bench"
     })[verdict] || "verdict-bench";
 
-    async function refreshPlayers() {
+    let liveDataRetryTimer;
+
+    async function refreshPlayers({ quiet = false } = {}) {
+        window.clearTimeout(liveDataRetryTimer);
         const format = $("#format").value;
         const query = new URLSearchParams({ pos: state.position, format, limit: "5000" });
         const search = $("#search").value.trim();
         if (search) query.set("q", search);
-        $("#player-grid").innerHTML = '<div class="loading col-12"><div class="spinner-border spinner-border-sm text-success"></div></div>';
+        if (!quiet) {
+            $("#player-grid").innerHTML = '<div class="loading col-12"><div class="spinner-border spinner-border-sm text-success"></div></div>';
+        }
         try {
             const response = await fetch(`/api/players?${query}`);
             if (!response.ok) throw new Error(`Player feed returned HTTP ${response.status}`);
@@ -272,11 +277,18 @@
             $("#connection").className = `badge rounded-pill ${isLive ? "text-bg-success" : "text-bg-warning"}`;
             $("#connection").innerHTML = isLive
                 ? '<i class="bi bi-broadcast me-1"></i>LIVE'
+                : data.loading
+                ? '<span class="spinner-border spinner-border-sm me-1"></span>LOADING'
                 : '<i class="bi bi-exclamation-circle me-1"></i>SAMPLE';
             $("#data-note").textContent = data.note;
             renderTicker(state.players);
             populateComparison();
             renderPlayers();
+            // The server shows sample players until its first live load finishes,
+            // so keep checking every 10 seconds instead of waiting 15 minutes.
+            if (data.loading) {
+                liveDataRetryTimer = window.setTimeout(() => refreshPlayers({ quiet: true }), 10 * 1000);
+            }
         } catch (error) {
             $("#connection").className = "badge rounded-pill text-bg-danger";
             $("#connection").textContent = "OFFLINE";

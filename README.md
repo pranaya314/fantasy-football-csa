@@ -15,7 +15,8 @@ java -cp out Main
 
 Open <http://localhost:8080>. The server uses Render's `PORT` environment variable when set.
 Player and stat data is refreshed by the server every 30 minutes, and the dashboard polls
-for updates every 15 minutes. Java 17 or newer is required. No Python packages, Maven,
+for updates every 15 minutes. While the server is still loading live data after it starts,
+the dashboard shows a LOADING badge and checks again every 10 seconds. Java 17 or newer is required. No Python packages, Maven,
 or Gradle are used.
 
 ## API
