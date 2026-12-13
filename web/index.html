@@ -162,6 +162,22 @@
         .value-bar { height:14px; border-radius:0 4px 4px 0; background:#d1258f; min-width:2px; }
         .value-bar-track { background:#1b2436; border-radius:0 4px 4px 0; }
         .value-bars b { font-variant-numeric:tabular-nums; }
+        .rank-chip { display:inline-block; margin-left:.35rem; padding:.05rem .4rem; border-radius:6px; background:rgba(255,255,255,.12); color:#fff; font-size:.66rem; font-weight:800; letter-spacing:.02em; vertical-align:1px; }
+        .roster-chip { display:inline-flex; align-items:center; gap:.45rem; background:#0c121d; border:1px solid var(--line); border-radius:999px; padding:.25rem .3rem .25rem .7rem; font-size:.78rem; }
+        .roster-chip button { border:0; background:transparent; color:var(--muted); padding:0 .35rem; }
+        .roster-chip button:hover, .roster-chip button:focus-visible { color:#fff; }
+        .lineup-group-title { color:var(--muted); font-size:.72rem; font-weight:750; letter-spacing:.12em; text-transform:uppercase; margin:1rem 0 .5rem; }
+        .lineup-row { display:grid; grid-template-columns:3.4rem minmax(0,1fr) auto; grid-template-areas:"slot player score" "slot note note"; column-gap:.9rem; row-gap:.35rem; align-items:center; background:linear-gradient(155deg, var(--card-hi), var(--card)); border:1px solid var(--line); border-radius:14px; padding:.75rem .9rem; cursor:pointer; }
+        .lineup-row.bench { background:#0c121d; }
+        .lineup-row.empty { background:transparent; border-style:dashed; cursor:default; }
+        .lineup-row:focus-visible { outline:2px solid #f9a8d4; outline-offset:2px; }
+        .lineup-slot { grid-area:slot; align-self:start; text-align:center; font-weight:900; font-size:.8rem; color:#fff; background:rgba(5,9,16,.45); border-radius:8px; padding:.4rem 0; }
+        .lineup-player { grid-area:player; }
+        .lineup-score { grid-area:score; text-align:right; }
+        .lineup-score b { display:block; font-size:1.3rem; line-height:1; color:#fff; font-variant-numeric:tabular-nums; }
+        .lineup-score small { color:#c2cddd; font-size:.66rem; }
+        .lineup-note { grid-area:note; margin:0; color:#d7dfea; font-size:.8rem; line-height:1.5; }
+        .lineup-list { display:grid; gap:.55rem; }
         @media (max-width: 767px) {
             .detail-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); }
         }
@@ -221,8 +237,8 @@
             </div>
             <div class="col-xl-2 col-lg-2">
                 <select id="format" class="form-select" aria-label="Scoring format">
+                    <option value="PPR" selected>Full PPR</option>
                     <option value="HALF_PPR">Half PPR</option>
-                    <option value="PPR">Full PPR</option>
                     <option value="STANDARD">Standard</option>
                 </select>
             </div>
@@ -237,11 +253,51 @@
         </div>
     </section>
 
-    <div class="view-tabs" role="tablist" aria-label="Views">
+    <div class="view-tabs flex-wrap" role="tablist" aria-label="Views">
         <button class="view-tab active" data-view="board" role="tab" aria-selected="true"><i class="bi bi-grid-3x3-gap me-1"></i>Player board</button>
         <button class="view-tab" data-view="waivers" role="tab" aria-selected="false"><i class="bi bi-arrow-repeat me-1"></i>Waiver wire</button>
         <button class="view-tab" data-view="trade" role="tab" aria-selected="false"><i class="bi bi-arrow-left-right me-1"></i>Trade analyzer</button>
+        <button class="view-tab" data-view="startsit" role="tab" aria-selected="false"><i class="bi bi-clipboard-check me-1"></i>Start / Sit</button>
     </div>
+
+    <section id="startsit-view" class="d-none" aria-label="Start or sit">
+        <div class="section-head flex-wrap">
+            <div>
+                <div class="eyebrow mb-1">Start / Sit</div>
+                <h2>Who to start and bench in week <span id="startsit-week">—</span></h2>
+                <div class="waiver-legend mt-1">Based on recent form, workload, week-to-week consistency, and injury reports. It doesn't know about opponents or bye weeks, so check those before you lock your lineup.</div>
+            </div>
+        </div>
+
+        <div class="trade-side mb-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-2">
+                <h3 class="trade-side-title">Your lineup</h3>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="muted small" id="roster-count">0 players</span>
+                    <button class="btn btn-sm btn-outline-light" id="roster-clear"><i class="bi bi-x-lg me-1"></i>Clear roster</button>
+                </div>
+            </div>
+            <div class="trade-search" id="roster-search-wrap">
+                <input class="form-control" id="roster-search" type="search" placeholder="Add a player from your roster…" autocomplete="off" aria-label="Search for a player on your roster">
+                <div class="list-group trade-results d-none" id="roster-results"></div>
+            </div>
+            <div id="roster-chips" class="d-flex flex-wrap gap-2 mb-2"></div>
+            <div id="lineup-result"></div>
+            <p class="footer-note mt-2 mb-0">Your roster is saved in this browser. Lineup: QB, 2 RB, 2 WR, TE, FLEX (RB/WR/TE), K, DEF. The weekly outlook is 60% the last three weeks and 40% the season average.</p>
+        </div>
+
+        <div class="section-head mt-4">
+            <div>
+                <div class="eyebrow mb-1">League-wide calls</div>
+                <h2>This week's starts and sits</h2>
+                <div class="waiver-legend mt-1">Starts are players ranked below starter level who are heating up. Sits are starter-level players who have cooled off or are listed as Questionable or Doubtful.</div>
+            </div>
+        </div>
+        <div class="row g-3">
+            <div class="col-lg-6"><h3 class="trade-side-title mb-2"><span class="verdict verdict-start me-2">START</span>Heating up</h3><div id="calls-start" class="waiver-list"></div></div>
+            <div class="col-lg-6"><h3 class="trade-side-title mb-2"><span class="verdict verdict-loss me-2">SIT</span>Cooling off or banged up</h3><div id="calls-sit" class="waiver-list"></div></div>
+        </div>
+    </section>
 
     <section id="trade-view" class="d-none" aria-label="Trade analyzer">
         <div class="section-head flex-wrap">
@@ -323,7 +379,7 @@
         <div class="d-flex align-items-center gap-2">
             <span class="muted small" id="result-count"></span>
             <button class="btn btn-sm btn-outline-light" data-bs-toggle="modal" data-bs-target="#compareModal">
-                <i class="bi bi-lightning me-1"></i>Start / Sit
+                <i class="bi bi-lightning me-1"></i>Head-to-head
             </button>
         </div>
     </div>
@@ -375,7 +431,7 @@
     <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header">
-                <div><div class="eyebrow">Head-to-head war room</div><h2 class="modal-title fs-5" id="compareTitle">Start / Sit comparison</h2></div>
+                <div><div class="eyebrow">Head-to-head war room</div><h2 class="modal-title fs-5" id="compareTitle">Head-to-head comparison</h2></div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
@@ -398,10 +454,11 @@
             </div>
             <div class="modal-body" id="detail-body"></div>
             <div class="modal-footer justify-content-between">
-                <span class="muted small" id="detail-trade-note">Add this player to the trade analyzer</span>
+                <span class="muted small" id="detail-trade-note">Add this player to a trade or your roster</span>
                 <div class="d-flex gap-2">
                     <button class="btn btn-sm btn-outline-light" data-trade-add="give"><i class="bi bi-box-arrow-up-right me-1"></i>You give</button>
                     <button class="btn btn-sm btn-outline-light" data-trade-add="get"><i class="bi bi-box-arrow-in-down-left me-1"></i>You get</button>
+                    <button class="btn btn-sm btn-outline-light" id="detail-roster-add"><i class="bi bi-person-plus me-1"></i>My roster</button>
                 </div>
             </div>
         </div>
@@ -426,6 +483,18 @@
         "BREAKOUT SURGE": "verdict-breakout", "HIGH-RISK FLEX": "verdict-risk",
         "STEADY FLEX": "verdict-steady", "BENCH / SELL": "verdict-bench"
     })[verdict] || "verdict-bench";
+    /** "WR12"-style rank within the player's position for the selected scoring format. */
+    const rankChip = (player) => player.positionRank
+        ? `<span class="rank-chip" title="Ranked ${player.positionRank} among ${esc(player.position)}s">${esc(player.position)}${player.positionRank}</span>` : "";
+    // Browser storage can be unavailable (private mode, blocked cookies), so every use is guarded.
+    const store = {
+        get(key, fallback) { try { const v = window.localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
+        set(key, value) { try { window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* not saved */ } }
+    };
+    // Full PPR is the default; remember whichever format the person picks.
+    const savedFormat = store.get("rookieRater.format", "PPR");
+    if ([...$("#format").options].some((option) => option.value === savedFormat)) $("#format").value = savedFormat;
+    $("#format").addEventListener("change", () => store.set("rookieRater.format", $("#format").value));
     // Every player object we've loaded (board and waiver wire), by Sleeper ID, for the detail view.
     const playerIndex = new Map();
     const indexPlayers = (players) => players.forEach((player) => playerIndex.set(player.id, player));
@@ -469,6 +538,7 @@
             }
             if (state.view === "waivers") refreshWaivers();
             if (state.view === "trade" && (trade.give.length || trade.get.length)) analyzeTrade();
+            if (state.view === "startsit") refreshStartSit();
         } catch (error) {
             $("#connection").className = "badge rounded-pill text-bg-danger";
             $("#connection").textContent = "OFFLINE";
@@ -547,7 +617,7 @@
                     <div class="player-top">
                         <div class="player-info">${playerAvatar(player, "md")}
                             <div><div class="player-name">${esc(player.name)}</div>
-                                <div class="player-meta">${esc(player.position)} · ${esc(player.team)}${injury}${player.rookie ? ' <span class="badge text-bg-info ms-1">ROOKIE</span>' : ""}</div>
+                                <div class="player-meta">${esc(player.position)} · ${esc(player.team)}${rankChip(player)}${injury}${player.rookie ? ' <span class="badge text-bg-info ms-1">ROOKIE</span>' : ""}</div>
                             </div>
                         </div>
                         <div class="rating-wrap"><div class="rating">${ratingText(player.rating)}</div><div class="rating-label">SOVEREIGN RATING</div></div>
@@ -650,7 +720,7 @@
                 <div class="waiver-rank">${index + 1}</div>
                 <div class="waiver-player player-info">${playerAvatar(player, "md")}
                     <div><div class="player-name">${esc(player.name)}</div>
-                        <div class="player-meta">${esc(player.position)} · ${esc(player.team)}${injury}${rookie}</div>
+                        <div class="player-meta">${esc(player.position)} · ${esc(player.team)}${rankChip(player)}${injury}${rookie}</div>
                     </div>
                 </div>
                 <div class="waiver-adds">
@@ -669,10 +739,13 @@
         $("#board-view").classList.toggle("d-none", view !== "board");
         $("#waiver-view").classList.toggle("d-none", view !== "waivers");
         $("#trade-view").classList.toggle("d-none", view !== "trade");
-        // Sorting only applies to the board; search and position filters don't apply to trades.
+        $("#startsit-view").classList.toggle("d-none", view !== "startsit");
+        // Sorting only applies to the board; search and position filters don't apply to
+        // trades or start/sit, which have their own player search.
+        const ownSearch = view === "trade" || view === "startsit";
         $("#sort-col").classList.toggle("d-none", view !== "board");
-        $("#search-col").classList.toggle("d-none", view === "trade");
-        $("#position-filters").classList.toggle("d-none", view === "trade");
+        $("#search-col").classList.toggle("d-none", ownSearch);
+        $("#position-filters").classList.toggle("d-none", ownSearch);
         document.querySelectorAll("[data-view]").forEach((tab) => {
             const active = tab.dataset.view === view;
             tab.classList.toggle("active", active);
@@ -680,7 +753,169 @@
         });
         if (view === "waivers") refreshWaivers();
         if (view === "trade") analyzeTrade();
+        if (view === "startsit") refreshStartSit();
     }
+
+    // ---- Start / Sit ----------------------------------------------------------------
+    const MAX_ROSTER = 20;
+    let roster = store.get("rookieRater.roster", []).filter((id) => typeof id === "string").slice(0, MAX_ROSTER);
+    let lineupRequest = 0;
+
+    function refreshStartSit() {
+        renderRosterChips();
+        refreshLineup();
+        refreshWeeklyCalls();
+    }
+
+    function saveRoster() {
+        store.set("rookieRater.roster", roster);
+        renderRosterChips();
+        refreshLineup();
+    }
+
+    function renderRosterChips() {
+        $("#roster-count").textContent = `${roster.length} of ${MAX_ROSTER} players`;
+        $("#roster-search-wrap").classList.toggle("d-none", roster.length >= MAX_ROSTER);
+        $("#roster-chips").innerHTML = roster.map((id) => {
+            const player = playerIndex.get(id);
+            const label = player ? `${esc(player.name)} <span class="muted">${esc(player.position)}</span>` : "Loading…";
+            return `<span class="roster-chip">${label}<button data-roster-remove="${esc(id)}" aria-label="Remove ${player ? esc(player.name) : "player"} from your roster"><i class="bi bi-x-lg"></i></button></span>`;
+        }).join("");
+    }
+
+    async function refreshLineup() {
+        if (!roster.length) {
+            $("#lineup-result").innerHTML = '<div class="trade-empty">Add the players on your fantasy roster to see who to start and who to bench, with the reasons.</div>';
+            return;
+        }
+        const request = ++lineupRequest;
+        const query = new URLSearchParams({ ids: roster.join(","), format: $("#format").value });
+        try {
+            const response = await fetch(`/api/lineup?${query}`);
+            const data = await response.json();
+            if (request !== lineupRequest) return;
+            if (!response.ok) throw new Error(data.error || `Lineup check returned HTTP ${response.status}`);
+            indexPlayers(data.calls.filter((call) => call.player).map((call) => call.player));
+            renderRosterChips();
+            $("#startsit-week").textContent = data.week;
+            const row = (call) => {
+                const player = call.player;
+                const bench = call.call === "BENCH";
+                if (!player) {
+                    return `<div class="lineup-row empty"><div class="lineup-slot">${esc(call.slot)}</div>
+                        <div class="lineup-player muted">Empty</div><div class="lineup-score"><span class="verdict verdict-risk">EMPTY</span></div>
+                        <p class="lineup-note">${esc(call.explanation)}</p></div>`;
+                }
+                const injury = player.injuryStatus ? `<span class="badge text-bg-warning ms-1">${esc(player.injuryStatus)}</span>` : "";
+                return `<div class="lineup-row ${bench ? "bench" : ""}" data-player="${esc(player.id)}" tabindex="0" role="button" aria-label="Open stats for ${esc(player.name)}">
+                    <div class="lineup-slot">${bench ? "BN" : esc(call.slot)}</div>
+                    <div class="lineup-player player-info">${playerAvatar(player, "sm")}
+                        <div><div class="chip-name">${esc(player.name)}</div><div class="player-meta">${esc(player.position)} · ${esc(player.team)}${rankChip(player)}${injury}</div></div>
+                    </div>
+                    <div class="lineup-score"><b>${ratingText(call.projected)}</b><small>projected</small>
+                        <div class="mt-1"><span class="verdict ${bench ? "verdict-bench" : "verdict-start"}">${esc(call.call)}</span></div></div>
+                    <p class="lineup-note">${esc(call.explanation)}</p>
+                </div>`;
+            };
+            const starters = data.calls.filter((call) => call.call !== "BENCH");
+            const bench = data.calls.filter((call) => call.call === "BENCH");
+            const total = starters.reduce((sum, call) => sum + call.projected, 0);
+            $("#lineup-result").innerHTML = `
+                <div class="lineup-group-title d-flex justify-content-between"><span>Start these</span><span>Lineup projection ${ratingText(total)}</span></div>
+                <div class="lineup-list">${starters.map(row).join("")}</div>
+                ${bench.length ? `<div class="lineup-group-title">Bench these</div><div class="lineup-list">${bench.map(row).join("")}</div>` : ""}
+                ${data.missing ? `<p class="footer-note mt-2 mb-0">${data.missing} saved player${data.missing === 1 ? " is" : "s are"} no longer in the feed and ${data.missing === 1 ? "was" : "were"} skipped.</p>` : ""}`;
+            loadHeadshots($("#lineup-result"));
+        } catch (error) {
+            if (request === lineupRequest) $("#lineup-result").innerHTML = `<div class="alert alert-danger mb-0">${esc(error.message)}</div>`;
+        }
+    }
+
+    async function refreshWeeklyCalls() {
+        try {
+            const response = await fetch(`/api/startsit?${new URLSearchParams({ format: $("#format").value, limit: "6" })}`);
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || `Start/sit calls returned HTTP ${response.status}`);
+            $("#startsit-week").textContent = data.week;
+            indexPlayers([...data.starts, ...data.sits].map((call) => call.player));
+            const card = (call) => {
+                const player = call.player;
+                const injury = player.injuryStatus ? `<span class="badge text-bg-warning ms-1">${esc(player.injuryStatus)}</span>` : "";
+                return `<article class="lineup-row" data-player="${esc(player.id)}" tabindex="0" role="button" aria-label="Open stats for ${esc(player.name)}">
+                    <div class="lineup-slot">${esc(player.position)}</div>
+                    <div class="lineup-player player-info">${playerAvatar(player, "sm")}
+                        <div><div class="chip-name">${esc(player.name)}</div><div class="player-meta">${esc(player.team)}${rankChip(player)}${injury}</div></div>
+                    </div>
+                    <div class="lineup-score"><b>${ratingText(call.projected)}</b><small>projected</small></div>
+                    <p class="lineup-note">${esc(call.explanation)}</p>
+                </article>`;
+            };
+            const empty = (text) => `<div class="trade-empty">${text}</div>`;
+            const waiting = data.source !== "Sleeper" ? "League-wide calls appear once live Sleeper data has loaded." : null;
+            $("#calls-start").innerHTML = data.starts.length ? data.starts.map(card).join("")
+                : empty(waiting || "No lower-ranked players are heating up enough to call a start this week.");
+            $("#calls-sit").innerHTML = data.sits.length ? data.sits.map(card).join("")
+                : empty(waiting || "No starter-level players have cooled off enough to call a sit this week.");
+            loadHeadshots($("#calls-start"));
+            loadHeadshots($("#calls-sit"));
+        } catch (error) {
+            $("#calls-start").innerHTML = `<div class="alert alert-danger mb-0">${esc(error.message)}</div>`;
+            $("#calls-sit").innerHTML = "";
+        }
+    }
+
+    (() => {
+        const input = $("#roster-search"), results = $("#roster-results");
+        let timer;
+        const search = async () => {
+            const text = input.value.trim();
+            if (text.length < 2) { results.classList.add("d-none"); return; }
+            try {
+                const response = await fetch(`/api/players?${new URLSearchParams({ q: text, limit: "8", format: $("#format").value })}`);
+                const data = await response.json();
+                if (input.value.trim() !== text) return;
+                indexPlayers(data.players || []);
+                const options = (data.players || []).filter((player) => !roster.includes(player.id));
+                results.innerHTML = options.length
+                    ? options.map((player) => `<button type="button" class="list-group-item list-group-item-action trade-option" data-add="${esc(player.id)}">
+                        ${playerAvatar(player, "sm")}<span><b>${esc(player.name)}</b> <span class="muted">${esc(player.position)} · ${esc(player.team)}</span>${rankChip(player)}</span>
+                        <span class="rating-small">${ratingText(player.rating)}</span></button>`).join("")
+                    : '<div class="list-group-item trade-option muted">No players found</div>';
+                results.classList.remove("d-none");
+                loadHeadshots(results);
+            } catch (error) {
+                results.innerHTML = `<div class="list-group-item trade-option text-danger">${esc(error.message)}</div>`;
+                results.classList.remove("d-none");
+            }
+        };
+        input.addEventListener("input", () => { window.clearTimeout(timer); timer = window.setTimeout(search, 200); });
+        input.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                const first = results.querySelector("[data-add]");
+                if (first) { event.preventDefault(); first.click(); }
+            } else if (event.key === "Escape") {
+                results.classList.add("d-none");
+            }
+        });
+        results.addEventListener("mousedown", (event) => event.preventDefault());
+        results.addEventListener("click", (event) => {
+            const option = event.target.closest("[data-add]");
+            if (!option || roster.length >= MAX_ROSTER || roster.includes(option.dataset.add)) return;
+            roster.push(option.dataset.add);
+            input.value = "";
+            results.classList.add("d-none");
+            saveRoster();
+            input.focus();
+        });
+        input.addEventListener("blur", () => window.setTimeout(() => results.classList.add("d-none"), 120));
+        $("#roster-chips").addEventListener("click", (event) => {
+            const remove = event.target.closest("[data-roster-remove]");
+            if (!remove) return;
+            roster = roster.filter((id) => id !== remove.dataset.rosterRemove);
+            saveRoster();
+        });
+        $("#roster-clear").addEventListener("click", () => { roster = []; saveRoster(); });
+    })();
 
     // ---- Trade analyzer -------------------------------------------------------------
     const trade = { give: [], get: [] };   // Sleeper IDs on each side
@@ -736,7 +971,7 @@
                 const value = values.has(id) ? ratingText(values.get(id)) : "…";
                 return `<div class="trade-chip" data-player="${esc(id)}" tabindex="0" role="button" aria-label="Open stats for ${esc(player.name)}">
                     ${playerAvatar(player, "sm")}
-                    <div><div class="chip-name">${esc(player.name)}</div><div class="player-meta">${esc(player.position)} · ${esc(player.team)} · rating ${ratingText(player.rating)}</div></div>
+                    <div><div class="chip-name">${esc(player.name)}</div><div class="player-meta">${esc(player.position)} · ${esc(player.team)}${rankChip(player)} · rating ${ratingText(player.rating)}</div></div>
                     <div class="chip-numbers"><b>${value}</b>value</div>
                     <button class="trade-remove" data-remove="${esc(id)}" data-side="${side}" aria-label="Remove ${esc(player.name)}"><i class="bi bi-x-lg"></i></button>
                 </div>`;
@@ -796,7 +1031,7 @@
             const options = (data.players || []).filter((player) => !taken.has(player.id));
             results.innerHTML = options.length
                 ? options.map((player) => `<button type="button" class="list-group-item list-group-item-action trade-option" data-add="${esc(player.id)}">
-                    ${playerAvatar(player, "sm")}<span><b>${esc(player.name)}</b> <span class="muted">${esc(player.position)} · ${esc(player.team)}</span></span>
+                    ${playerAvatar(player, "sm")}<span><b>${esc(player.name)}</b> <span class="muted">${esc(player.position)} · ${esc(player.team)}</span>${rankChip(player)}</span>
                     <span class="rating-small">${ratingText(player.rating)}</span></button>`).join("")
                 : '<div class="list-group-item trade-option muted">No players found</div>';
             results.classList.remove("d-none");
@@ -843,6 +1078,15 @@
         trade.get = [];
         analyzeTrade();
     });
+    $("#detail-roster-add").addEventListener("click", () => {
+        if (!detailPlayer || roster.includes(detailPlayer.id) || roster.length >= MAX_ROSTER) return;
+        roster.push(detailPlayer.id);
+        saveRoster();
+        $("#detail-roster-add").disabled = true;
+        // A disabled button drops focus, which would stop Escape from closing the window.
+        $("#playerModal .btn-close").focus();
+        $("#detail-trade-note").textContent = "Added to your roster. See the Start / Sit tab.";
+    });
     // "Add to trade" buttons in the player detail window
     document.querySelectorAll("[data-trade-add]").forEach((button) => {
         button.addEventListener("click", () => {
@@ -870,9 +1114,11 @@
         detailPlayer = player;
         renderDetail(player);
         const onSide = trade.give.includes(id) ? "You give" : trade.get.includes(id) ? "You get" : "";
-        $("#detail-trade-note").textContent = onSide
-            ? `In your trade under "${onSide}"`
-            : "Add this player to the trade analyzer";
+        const notes = [];
+        if (onSide) notes.push(`In your trade under "${onSide}"`);
+        if (roster.includes(id)) notes.push("On your roster");
+        $("#detail-trade-note").textContent = notes.length ? notes.join(" · ") : "Add this player to a trade or your roster";
+        $("#detail-roster-add").disabled = roster.includes(id) || roster.length >= MAX_ROSTER;
         bootstrap.Modal.getOrCreateInstance($("#playerModal")).show();
     }
 
@@ -882,7 +1128,7 @@
         $("#detail-head").innerHTML = `${playerAvatar(player, "lg")}
             <div class="flex-grow-1">
                 <h2 class="fs-4 fw-bold mb-1" id="detail-name">${esc(player.name)}</h2>
-                <div class="player-meta">${esc(player.position)} · ${esc(player.team)}${injury}${rookie}</div>
+                <div class="player-meta">${esc(player.position)} · ${esc(player.team)}${rankChip(player)}${injury}${rookie}</div>
                 <div class="mt-2"><span class="verdict ${verdictClass(player.verdict)}">${esc(player.verdict)}</span></div>
             </div>
             <div class="text-end"><div class="detail-rating">${ratingText(player.rating)}</div><div class="rating-label">SOVEREIGN RATING</div></div>`;
@@ -1018,7 +1264,7 @@
         if (detailPlayer && $("#playerModal").classList.contains("show")) drawWeekChart(detailPlayer);
     });
     // Click or press Enter on a player card or waiver row to open its details.
-    ["#player-grid", "#waiver-list", "#trade-give", "#trade-get"].forEach((selector) => {
+    ["#player-grid", "#waiver-list", "#trade-give", "#trade-get", "#lineup-result", "#calls-start", "#calls-sit"].forEach((selector) => {
         $(selector).addEventListener("click", (event) => {
             if (event.target.closest("[data-compare], [data-remove]")) return;
             const card = event.target.closest("[data-player]");

@@ -16,12 +16,12 @@ public enum ScoringFormat {
 
     public static ScoringFormat from(String value) {
         if (value == null) {
-            return HALF_PPR;
+            return PPR;
         }
         try {
             return ScoringFormat.valueOf(value.toUpperCase());
         } catch (IllegalArgumentException exception) {
-            return HALF_PPR;
+            return PPR;
         }
     }
 }

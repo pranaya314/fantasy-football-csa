@@ -21,6 +21,8 @@ import java.util.zip.GZIPOutputStream;
 
 public class Main {
     private static PlayerDatabase database;
+    /** Full PPR unless the request asks for another format. */
+    private static final String DEFAULT_FORMAT = "PPR";
 
     public static void main(String[] args) throws IOException {
         database = new PlayerDatabase();
@@ -61,6 +63,10 @@ public class Main {
                 serveWaivers(exchange);
             } else if (path.equals("/api/trade")) {
                 serveTrade(exchange);
+            } else if (path.equals("/api/lineup")) {
+                serveLineup(exchange);
+            } else if (path.equals("/api/startsit")) {
+                serveStartSit(exchange);
             } else {
                 sendJson(exchange, 404, "{\"error\":\"Not found\"}");
             }
@@ -101,7 +107,7 @@ public class Main {
         if (!List.of("ALL", "QB", "RB", "WR", "TE", "K", "DEF").contains(position)) {
             throw new IllegalArgumentException("pos must be ALL, QB, RB, WR, TE, K, or DEF.");
         }
-        ScoringFormat format = parseFormat(query.getOrDefault("format", "HALF_PPR"));
+        ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
         String search = query.getOrDefault("q", "");
         int limit = parseLimit(query.getOrDefault("limit", "500"));
         List<Player> matches = database.getPlayers(position, search, format, limit);
@@ -129,7 +135,7 @@ public class Main {
             return;
         }
         Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
-        ScoringFormat format = parseFormat(query.getOrDefault("format", "HALF_PPR"));
+        ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
         Player player = database.findPlayer(playerId);
         if (player == null) {
             sendJson(exchange, 404, "{\"error\":\"Player not found\"}");
@@ -151,7 +157,7 @@ public class Main {
         if (firstId == null || secondId == null) {
             throw new IllegalArgumentException("Provide both player IDs as a and b.");
         }
-        ScoringFormat format = parseFormat(query.getOrDefault("format", "HALF_PPR"));
+        ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
         Player first = database.findPlayer(firstId);
         Player second = database.findPlayer(secondId);
         if (first == null || second == null) {
@@ -176,7 +182,7 @@ public class Main {
             return;
         }
         Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
-        ScoringFormat format = parseFormat(query.getOrDefault("format", "HALF_PPR"));
+        ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
         List<WaiverTarget> targets = database.getWaiverTargets();
         StringBuilder json = new StringBuilder("{\"available\":")
                 .append(database.isTrendingAvailable())
@@ -206,7 +212,7 @@ public class Main {
             return;
         }
         Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
-        ScoringFormat format = parseFormat(query.getOrDefault("format", "HALF_PPR"));
+        ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
         List<String> giveIds = parseIds(query.getOrDefault("give", ""));
         List<String> getIds = parseIds(query.getOrDefault("get", ""));
         if (giveIds.isEmpty() && getIds.isEmpty()) {
@@ -265,6 +271,84 @@ public class Main {
         json.append("]}");
     }
 
+    /** Your roster in, your best lineup and bench out, each with an explanation. */
+    private static void serveLineup(HttpExchange exchange) throws IOException {
+        if (!exchange.getRequestMethod().equals("GET")) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+        ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
+        List<String> ids = parseIds(query.getOrDefault("ids", ""));
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("Add at least one player with ids.");
+        }
+        if (ids.size() > StartSitAdvisor.MAX_ROSTER) {
+            throw new IllegalArgumentException("A roster can have at most "
+                    + StartSitAdvisor.MAX_ROSTER + " players.");
+        }
+        List<Player> roster = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String id : ids) {
+            Player player = database.findPlayer(id);
+            // Skip repeats and players who are no longer in the feed instead of failing.
+            if (player != null && seen.add(id)) {
+                roster.add(player);
+            }
+        }
+        List<StartSitCall> calls = StartSitAdvisor.buildLineup(
+                roster, format, database.getPositionRanks(format));
+        StringBuilder json = new StringBuilder("{\"week\":").append(database.getCurrentWeek())
+                .append(",\"format\":\"").append(format.name())
+                .append("\",\"missing\":").append(ids.size() - roster.size())
+                .append(",\"calls\":[");
+        appendCalls(json, calls, format);
+        json.append("]}");
+        sendJson(exchange, 200, json.toString());
+    }
+
+    /** League-wide players to start (heating up) and sit (cooling off or banged up). */
+    private static void serveStartSit(HttpExchange exchange) throws IOException {
+        if (!exchange.getRequestMethod().equals("GET")) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+        ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
+        int limit = Math.min(12, parseLimit(query.getOrDefault("limit", "6")));
+        List<Player> players = database.getPlayers();
+        Map<String, Integer> ranks = database.getPositionRanks(format);
+        StringBuilder json = new StringBuilder("{\"week\":").append(database.getCurrentWeek())
+                .append(",\"format\":\"").append(format.name())
+                .append("\",\"source\":\"").append(escape(database.getSource()))
+                .append("\",\"starts\":[");
+        appendCalls(json, StartSitAdvisor.weeklyStarts(players, format, ranks, limit), format);
+        json.append("],\"sits\":[");
+        appendCalls(json, StartSitAdvisor.weeklySits(players, format, ranks, limit), format);
+        json.append("]}");
+        sendJson(exchange, 200, json.toString());
+    }
+
+    private static void appendCalls(StringBuilder json, List<StartSitCall> calls, ScoringFormat format) {
+        for (int i = 0; i < calls.size(); i++) {
+            StartSitCall call = calls.get(i);
+            if (i > 0) {
+                json.append(',');
+            }
+            json.append("{\"slot\":\"").append(escape(call.getSlot()))
+                    .append("\",\"call\":\"").append(escape(call.getCall()))
+                    .append("\",\"projected\":").append(number(call.getProjected()))
+                    .append(",\"explanation\":\"").append(escape(call.getExplanation()))
+                    .append("\",\"player\":");
+            if (call.getPlayer() == null) {
+                json.append("null");
+            } else {
+                appendPlayer(json, call.getPlayer(), format);
+            }
+            json.append('}');
+        }
+    }
+
     private static List<String> parseIds(String value) {
         List<String> ids = new ArrayList<>();
         for (String part : value.split(",")) {
@@ -320,6 +404,7 @@ public class Main {
                 .append("\"name\":\"").append(escape(player.getName())).append("\",")
                 .append("\"team\":\"").append(escape(player.getTeam())).append("\",")
                 .append("\"position\":\"").append(escape(player.getPosition())).append("\",")
+                .append("\"positionRank\":").append(database.getPositionRank(player, format)).append(',')
                 .append("\"injuryStatus\":\"").append(escape(player.getInjuryStatus())).append("\",")
                 .append("\"yearsExperience\":").append(player.getYearsExperience()).append(',')
                 .append("\"rookie\":").append(player.isRookie()).append(',')

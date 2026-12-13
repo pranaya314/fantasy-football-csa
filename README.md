@@ -29,6 +29,12 @@ or Gradle are used.
   didn't play), plus best week, worst week, and typical weekly swing.
 - `GET /api/players/{sleeper-player-id}?format=HALF_PPR`
 - `GET /api/compare?a={player-id}&b={player-id}&format=STANDARD`
+- `GET /api/lineup?ids={id},{id},...&format=PPR`: up to 20 roster players; returns the best
+  lineup (QB, 2 RB, 2 WR, TE, FLEX, K, DEF) and the bench, each with a projection and a
+  detailed start or bench explanation
+- `GET /api/startsit?format=PPR&limit=6`: league-wide start calls (lower-ranked players who are
+  heating up) and sit calls (starter-level players who have cooled off or are listed as
+  Questionable or Doubtful), each with an explanation
 - `GET /api/trade?give={id},{id}&get={id}&format=HALF_PPR`: up to 4 players per side; returns
   each player's trade value, each side's total, a verdict (`CLEAR WIN`, `SLIGHT WIN`,
   `FAIR TRADE`, `SLIGHT LOSS`, `CLEAR LOSS`, or `INCOMPLETE`), and a summary
@@ -36,7 +42,10 @@ or Gradle are used.
   each with an add count, a pickup verdict (`PRIORITY ADD`, `SOLID PICKUP`, or `HYPE CHECK`),
   and a short note
 
-Scoring formats: `STANDARD`, `HALF_PPR`, `FULL_PPR`, and `PPR` (`PPR` is a full-PPR alias). Player queries also accept `q` and
+Scoring formats: `STANDARD`, `HALF_PPR`, `FULL_PPR`, and `PPR` (`PPR` is a full-PPR alias).
+Full PPR is the default, and the dashboard remembers the format each person picks. Every player
+includes `positionRank`, their rank by rating among players at the same position (`WR12`) in the
+selected format. Player queries also accept `q` and
 `limit`. The API returns season PPG, recent completed-three-week PPG, momentum, a
 0.0–99.9 rating, floor/ceiling ratings, volatility, verdict, and an explanation.
 
@@ -74,6 +83,11 @@ an unavailable or slow Sleeper API does not block Render's health check.
   rating and momentum to decide its pickup verdict.
 - **Linear search:** `PlayerDatabase.findPlayer` matches Sleeper's trending player IDs to players,
   and `Trade` searches both sides for the best player in the deal.
+- **Arrays:** `StartSitAdvisor` fills a `String[]` of lineup slots with a parallel `Player[]` of
+  starters, choosing the best healthy player for each slot in order.
+- **Start / sit:** each player's weekly outlook is 60% their last three weeks plus 40% their
+  season average; the explanations combine position rank, recent form, consistency from the
+  `WeeklyLog`, workload, and injury status.
 - **Trade analyzer:** `Trade` keeps two `ArrayList<Player>` sides and loops over them to total
   each side's trade value. A player's trade value is their rating above
   `getReplacementRating()` (a waiver-level player at their position, overridden by

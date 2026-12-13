@@ -9,6 +9,7 @@ import java.time.Year;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,9 +33,12 @@ public final class PlayerDatabase {
     private volatile String source = "Loading";
     private volatile String dataNote = "Loading live NFL data.";
     private volatile boolean loading = true;
+    /** positionRanks.get(format).get(playerId) = 1 for the best player at that position. */
+    private volatile Map<ScoringFormat, Map<String, Integer>> positionRanks = new EnumMap<>(ScoringFormat.class);
 
     public PlayerDatabase() {
         players = createSamplePlayers();
+        positionRanks = rankByPosition(players);
         source = "Sample fallback";
         dataNote = "Loading live NFL data. Showing sample players while the feed loads.";
     }
@@ -89,6 +93,7 @@ public final class PlayerDatabase {
         }
 
         Collections.sort(loadedPlayers);
+        positionRanks = rankByPosition(loadedPlayers);
         players = loadedPlayers;
         waiverTargets = loadedTargets;
         trendingAvailable = loadedTrending;
@@ -133,6 +138,41 @@ public final class PlayerDatabase {
             }
         }
         return null;
+    }
+
+    /** 1 = best at the player's position in this scoring format; 0 = unranked (no games yet). */
+    public int getPositionRank(Player player, ScoringFormat format) {
+        Map<String, Integer> ranks = positionRanks.get(format);
+        return ranks == null ? 0 : ranks.getOrDefault(player.getId(), 0);
+    }
+
+    public Map<String, Integer> getPositionRanks(ScoringFormat format) {
+        return positionRanks.getOrDefault(format, Collections.emptyMap());
+    }
+
+    /**
+     * Ranks players within their position by rating, separately for each scoring format.
+     * Players who haven't played a game aren't ranked.
+     */
+    static Map<ScoringFormat, Map<String, Integer>> rankByPosition(List<Player> playerList) {
+        Map<ScoringFormat, Map<String, Integer>> result = new EnumMap<>(ScoringFormat.class);
+        for (ScoringFormat format : ScoringFormat.values()) {
+            ArrayList<Player> sorted = new ArrayList<>();
+            for (Player player : playerList) {
+                if (player.getGames() > 0.0) {
+                    sorted.add(player);
+                }
+            }
+            sorted.sort(Comparator.comparingDouble((Player player) -> player.getRating(format)).reversed());
+            Map<String, Integer> ranks = new HashMap<>();
+            Map<String, Integer> countByPosition = new HashMap<>();
+            for (Player player : sorted) {
+                int rank = countByPosition.merge(player.getPosition(), 1, Integer::sum);
+                ranks.put(player.getId(), rank);
+            }
+            result.put(format, ranks);
+        }
+        return result;
     }
 
     /** Trending pickups, most added first. Empty until live data has loaded. */
