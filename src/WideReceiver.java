@@ -18,7 +18,12 @@ public class WideReceiver extends Player {
     }
 
     @Override
-    public double getVolatilityScore() {
+    public double getPositionVolatility() {
         return Math.max(30.0, Math.min(100.0, 82.0 - getOpportunity() * 0.10));
+    }
+
+    @Override
+    public String getOpportunityLabel() {
+        return "Targets";
     }
 }

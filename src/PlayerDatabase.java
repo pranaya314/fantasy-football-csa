@@ -9,6 +9,7 @@ import java.time.Year;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -20,6 +21,9 @@ public final class PlayerDatabase {
             System.getenv().getOrDefault("SLEEPER_API_URL", "https://api.sleeper.app/v1");
     public static final int TRENDING_LOOKBACK_HOURS = 24;
     private static final int TRENDING_LIMIT = 50;
+    private static final int REGULAR_SEASON_WEEKS = 18;
+    private static final int RECENT_WEEKS = 3;
+    private static final List<String> POSITIONS = List.of("QB", "RB", "WR", "TE", "K", "DEF");
     private volatile ArrayList<Player> players = new ArrayList<>();
     private volatile ArrayList<WaiverTarget> waiverTargets = new ArrayList<>();
     private volatile boolean trendingAvailable = false;
@@ -52,9 +56,16 @@ public final class PlayerDatabase {
 
             Map<String, Object> seasonStats = object(fetchJson(
                     SLEEPER_API + "/stats/nfl/regular/" + loadedSeason));
-            Map<String, Map<String, Object>> recentStats = loadRecentStats(loadedSeason, week);
+            int lastCompletedWeek = Math.min(REGULAR_SEASON_WEEKS, week - 1);
+            Map<String, WeeklyLog> weeklyLogs = new HashMap<>();
+            Map<String, Map<String, Object>> recentStats =
+                    loadWeeklyStats(loadedSeason, lastCompletedWeek, weeklyLogs);
             String playerPayload = fetchJsonText(SLEEPER_API + "/players/nfl");
             loadedPlayers.addAll(buildPlayers(playerPayload, seasonStats, recentStats));
+            for (Player player : loadedPlayers) {
+                player.setWeeklyLog(weeklyLogs.getOrDefault(
+                        player.getId(), new WeeklyLog(lastCompletedWeek)));
+            }
             // Trending adds are a bonus: if they fail, keep the player board anyway.
             try {
                 loadedTargets = buildWaiverTargets(fetchJson(SLEEPER_API
@@ -191,39 +202,51 @@ public final class PlayerDatabase {
         return String.valueOf(year);
     }
 
-    private static Map<String, Map<String, Object>> loadRecentStats(
-            String season, int currentWeek) {
-        Map<String, Map<String, Object>> accumulated = new LinkedHashMap<>();
-        int lastCompletedWeek = currentWeek - 1;
-        int firstWeek = Math.max(1, lastCompletedWeek - 2);
-        if (lastCompletedWeek < 1) {
-            return accumulated;
-        }
-        for (int week = firstWeek; week <= lastCompletedWeek; week++) {
-            Map<String, Object> weeklyStats;
+    /**
+     * Loads every completed week. Each player's points go into their WeeklyLog, and the last
+     * three weeks are also added up for the "recent" numbers. Returns those recent totals.
+     */
+    private static Map<String, Map<String, Object>> loadWeeklyStats(
+            String season, int lastCompletedWeek, Map<String, WeeklyLog> weeklyLogs) {
+        Map<String, Map<String, Object>> recentTotals = new LinkedHashMap<>();
+        int firstRecentWeek = Math.max(1, lastCompletedWeek - RECENT_WEEKS + 1);
+        for (int week = 1; week <= lastCompletedWeek; week++) {
+            String weekPayload;
             try {
-                weeklyStats = object(fetchJson(
-                        SLEEPER_API + "/stats/nfl/regular/" + season + "/" + week));
+                weekPayload = fetchJsonText(SLEEPER_API + "/stats/nfl/regular/" + season + "/" + week);
             } catch (Exception exception) {
-                System.err.println("Recent-week stats unavailable for week " + week + ": "
-                        + exception.getMessage());
+                System.err.println("Stats unavailable for week " + week + ": " + exception.getMessage());
                 continue;
             }
-            for (Map.Entry<String, Object> entry : weeklyStats.entrySet()) {
-                Map<String, Object> weekly = object(entry.getValue());
-                if (weekly.isEmpty()) {
-                    continue;
+            final int thisWeek = week;
+            final boolean recentWeek = week >= firstRecentWeek;
+            // Read one player at a time so the whole week never sits in memory as a map.
+            JsonParser.forEachObjectEntry(weekPayload, (playerId, value) -> {
+                Map<String, Object> weekly = object(value);
+                boolean played = number(weekly.get("gms_active"), 0.0) >= 1.0
+                        || number(weekly.get("gp"), 0.0) >= 1.0
+                        || weekly.containsKey("pts_std");
+                if (!played) {
+                    return;
                 }
-                Map<String, Object> totals = accumulated.computeIfAbsent(
-                        entry.getKey(), ignored -> new LinkedHashMap<>());
-                add(totals, "pts_std", number(weekly.get("pts_std"), 0.0));
-                add(totals, "pts_half_ppr", number(weekly.get("pts_half_ppr"), 0.0));
-                add(totals, "pts_ppr", number(weekly.get("pts_ppr"), 0.0));
-                add(totals, "rec", number(weekly.get("rec"), 0.0));
-                add(totals, "games", number(weekly.get("gms_active"), 1.0));
-            }
+                double receptions = number(weekly.get("rec"), 0.0);
+                double standard = number(weekly.get("pts_std"), 0.0);
+                double halfPpr = number(weekly.get("pts_half_ppr"), standard + receptions * 0.5);
+                double fullPpr = number(weekly.get("pts_ppr"), standard + receptions);
+                weeklyLogs.computeIfAbsent(playerId, id -> new WeeklyLog(lastCompletedWeek))
+                        .record(thisWeek, standard, halfPpr, fullPpr);
+                if (recentWeek) {
+                    Map<String, Object> totals = recentTotals.computeIfAbsent(
+                            playerId, id -> new LinkedHashMap<>());
+                    add(totals, "pts_std", standard);
+                    add(totals, "pts_half_ppr", halfPpr);
+                    add(totals, "pts_ppr", fullPpr);
+                    add(totals, "rec", receptions);
+                    add(totals, "games", number(weekly.get("gms_active"), 1.0));
+                }
+            });
         }
-        return accumulated;
+        return recentTotals;
     }
 
     private static ArrayList<Player> buildPlayers(
@@ -234,8 +257,11 @@ public final class PlayerDatabase {
         JsonParser.forEachObjectEntry(playerPayload, (playerId, playerValue) -> {
             Map<String, Object> data = object(playerValue);
             String position = text(data.get("position"), "");
-            if (!Boolean.TRUE.equals(data.get("active"))
-                    || !List.of("QB", "RB", "WR", "TE").contains(position)) {
+            // Team defenses may not carry an "active" flag, so only skip ones marked inactive.
+            boolean active = position.equals("DEF")
+                    ? !Boolean.FALSE.equals(data.get("active"))
+                    : Boolean.TRUE.equals(data.get("active"));
+            if (!active || !POSITIONS.contains(position)) {
                 return;
             }
             Map<String, Object> stats = object(seasonStats.get(playerId));
@@ -251,16 +277,28 @@ public final class PlayerDatabase {
             double rushAttempts = number(stats.get("rush_att"), 0.0);
             double targets = number(stats.get("rec_tgt"), 0.0);
             double passAttempts = number(stats.get("pass_att"), 0.0);
-            double touchdowns = number(stats.get("pass_td"), 0.0)
-                    + number(stats.get("rush_td"), 0.0)
-                    + number(stats.get("rec_td"), 0.0);
-            double turnovers = number(stats.get("pass_int"), 0.0)
-                    + number(stats.get("fum_lost"), 0.0);
+            double touchdowns;
+            double turnovers;
+            if (position.equals("DEF")) {
+                touchdowns = number(stats.get("def_td"), 0.0) + number(stats.get("def_st_td"), 0.0);
+                turnovers = 0.0;
+            } else {
+                touchdowns = number(stats.get("pass_td"), 0.0)
+                        + number(stats.get("rush_td"), 0.0)
+                        + number(stats.get("rec_td"), 0.0);
+                turnovers = number(stats.get("pass_int"), 0.0)
+                        + number(stats.get("fum_lost"), 0.0);
+            }
             double opportunity;
             if (position.equals("QB")) {
                 opportunity = passAttempts + rushAttempts;
             } else if (position.equals("RB")) {
                 opportunity = rushAttempts + targets;
+            } else if (position.equals("K")) {
+                opportunity = number(stats.get("fga"), 0.0) + number(stats.get("xpa"), 0.0);
+            } else if (position.equals("DEF")) {
+                opportunity = number(stats.get("sack"), 0.0) + number(stats.get("int"), 0.0)
+                        + number(stats.get("fum_rec"), 0.0);
             } else {
                 opportunity = targets;
             }
@@ -270,10 +308,15 @@ public final class PlayerDatabase {
                 name = (text(data.get("first_name"), "") + " "
                         + text(data.get("last_name"), "")).trim();
             }
+            // Defenses are stored under their team abbreviation, e.g. "BUF".
+            String team = text(data.get("team"), position.equals("DEF") ? playerId : "FA");
+            if (name.isEmpty()) {
+                name = position.equals("DEF") ? team + " Defense" : "Unknown player";
+            }
             Player player = createPlayer(
                     playerId,
                     name,
-                    text(data.get("team"), "FA"),
+                    team,
                     position,
                     text(data.get("injury_status"), ""),
                     (int) number(data.get("years_exp"), 99.0),
@@ -318,6 +361,18 @@ public final class PlayerDatabase {
         }
         if (position.equals("WR")) {
             return new WideReceiver(id, name, team, injuryStatus, yearsExperience, games, standard, halfPpr,
+                    ppr, receptions, rushAttempts, targets, passAttempts, touchdowns,
+                    turnovers, recentPoints, recentGames, recentReceptions, opportunity,
+                    recentAvailable);
+        }
+        if (position.equals("K")) {
+            return new Kicker(id, name, team, injuryStatus, yearsExperience, games, standard, halfPpr,
+                    ppr, receptions, rushAttempts, targets, passAttempts, touchdowns,
+                    turnovers, recentPoints, recentGames, recentReceptions, opportunity,
+                    recentAvailable);
+        }
+        if (position.equals("DEF")) {
+            return new Defense(id, name, team, injuryStatus, yearsExperience, games, standard, halfPpr,
                     ppr, receptions, rushAttempts, targets, passAttempts, touchdowns,
                     turnovers, recentPoints, recentGames, recentReceptions, opportunity,
                     recentAvailable);

@@ -11,6 +11,9 @@ public class ModelTests {
         testComparableSortsHighestRatingFirst();
         testWaiverVerdictsFollowProduction();
         testWaiverTargetsMatchTrendingPlayers();
+        testWeeklyLogTracksEveryWeek();
+        testVolatilityUsesRealWeeklySwings();
+        testKickerAndDefenseRatings();
         System.out.println("All Java model tests passed.");
     }
 
@@ -103,6 +106,82 @@ public class ModelTests {
         require(targets.size() == 2, "Players missing from the database should be skipped.");
         require(targets.get(0).getPlayer() == second && targets.get(0).getAdds() == 4200,
                 "The most-added player should come first.");
+    }
+
+    private static void testWeeklyLogTracksEveryWeek() {
+        WeeklyLog log = new WeeklyLog(5);
+        log.record(1, 10, 12, 14);
+        log.record(2, 20, 22, 24);
+        log.record(4, 0, 0, 0);
+        require(log.getWeeks() == 5 && log.getGamesPlayed() == 3, "Weekly log should count played weeks.");
+        require(!log.playedWeek(3) && log.playedWeek(4), "Week 3 is a bye; week 4 was a zero-point game.");
+        require(log.getPoints(2, ScoringFormat.PPR) == 24, "Full PPR points should come from the PPR column.");
+        require(Math.abs(log.getAverage(ScoringFormat.HALF_PPR) - 34.0 / 3.0) < 1e-9,
+                "Average should only count played weeks.");
+        require(log.getBestWeek(ScoringFormat.STANDARD) == 20 && log.getWorstWeek(ScoringFormat.STANDARD) == 0,
+                "Best and worst weeks should cover played weeks only.");
+        WeeklyLog flat = new WeeklyLog(3);
+        flat.record(1, 9, 9, 9);
+        flat.record(2, 9, 9, 9);
+        require(flat.getStandardDeviation(ScoringFormat.HALF_PPR) == 0.0, "Identical weeks have no swing.");
+        log.record(9, 50, 50, 50);
+        require(log.getGamesPlayed() == 3, "Weeks outside the season should be ignored.");
+    }
+
+    private static void testVolatilityUsesRealWeeklySwings() {
+        Player steady = new WideReceiver("steady", "Steady", "TST", "", 3, 8,
+                112, 112, 112, 40, 0, 70, 0, 4, 0, 42, 3, 15, 70, true);
+        Player boomBust = new WideReceiver("boom", "Boom", "TST", "", 3, 8,
+                112, 112, 112, 40, 0, 70, 0, 4, 0, 42, 3, 15, 70, true);
+        WeeklyLog steadyLog = new WeeklyLog(8);
+        WeeklyLog boomLog = new WeeklyLog(8);
+        double[] steadyWeeks = {13, 15, 14, 12, 16, 14, 13, 15};
+        double[] boomWeeks = {30, 2, 25, 4, 28, 3, 18, 2};
+        for (int week = 1; week <= 8; week++) {
+            steadyLog.record(week, steadyWeeks[week - 1], steadyWeeks[week - 1], steadyWeeks[week - 1]);
+            boomLog.record(week, boomWeeks[week - 1], boomWeeks[week - 1], boomWeeks[week - 1]);
+        }
+        double positionEstimate = steady.getVolatilityScore();
+        steady.setWeeklyLog(steadyLog);
+        boomBust.setWeeklyLog(boomLog);
+        require(steady.hasWeeklyVolatility(), "Eight games should be enough for weekly volatility.");
+        require(steady.getVolatilityScore() < positionEstimate,
+                "A steady scorer should be less volatile than the position estimate.");
+        require(boomBust.getVolatilityScore() > steady.getVolatilityScore() + 40,
+                "A boom-or-bust scorer should be far more volatile than a steady one.");
+        require(steady.getVerdict(ScoringFormat.HALF_PPR).equals("STEADY FLEX"),
+                "A steady 14-PPG receiver should be a steady flex, not a bench player.");
+
+        Player rookie = new WideReceiver("new", "New", "TST", "", 0, 3,
+                42, 42, 42, 15, 0, 25, 0, 1, 0, 42, 3, 15, 25, true);
+        WeeklyLog shortLog = new WeeklyLog(3);
+        shortLog.record(1, 20, 20, 20);
+        shortLog.record(2, 2, 2, 2);
+        shortLog.record(3, 20, 20, 20);
+        double before = rookie.getVolatilityScore();
+        rookie.setWeeklyLog(shortLog);
+        require(!rookie.hasWeeklyVolatility() && rookie.getVolatilityScore() == before,
+                "With fewer than four games the position estimate should be used.");
+    }
+
+    private static void testKickerAndDefenseRatings() {
+        Player eliteKicker = new Kicker("k1", "Elite K", "TST", "", 4, 13,
+                136.5, 136.5, 136.5, 0, 0, 0, 0, 0, 0, 31.5, 3, 0, 65, true);
+        Player averageKicker = new Kicker("k2", "Average K", "TST", "", 4, 13,
+                110.5, 110.5, 110.5, 0, 0, 0, 0, 0, 0, 25.5, 3, 0, 55, true);
+        Player eliteDefense = new Defense("BUF", "Buffalo Bills", "BUF", "", 99, 13,
+                130, 130, 130, 0, 0, 0, 0, 3, 0, 30, 3, 0, 68, true);
+        require(eliteKicker.getPosition().equals("K") && eliteDefense.getPosition().equals("DEF"),
+                "Kickers and defenses should report their positions.");
+        require(eliteKicker.getRating(ScoringFormat.HALF_PPR) >= 70.0,
+                "A 10.5-PPG kicker should be rated as a lineup lock.");
+        require(eliteKicker.getRating(ScoringFormat.HALF_PPR) > averageKicker.getRating(ScoringFormat.HALF_PPR),
+                "A better kicker should be rated higher.");
+        require(eliteDefense.getRating(ScoringFormat.HALF_PPR) >= 70.0,
+                "A 10-PPG defense should be rated as a lineup lock.");
+        require(!eliteDefense.isRookie(), "A team defense is never a rookie.");
+        require(eliteDefense.getOpportunityLabel().equals("Sacks + takeaways"),
+                "Defenses should describe their own kind of opportunity.");
     }
 
     private static void require(boolean condition, String message) {

@@ -18,7 +18,12 @@ public class RunningBack extends Player {
     }
 
     @Override
-    public double getVolatilityScore() {
+    public double getPositionVolatility() {
         return Math.max(20.0, Math.min(95.0, 66.0 - getOpportunity() * 0.18));
+    }
+
+    @Override
+    public String getOpportunityLabel() {
+        return "Carries + targets";
     }
 }

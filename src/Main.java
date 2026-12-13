@@ -1,5 +1,6 @@
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
@@ -13,6 +14,7 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.GZIPOutputStream;
 
 public class Main {
     private static PlayerDatabase database;
@@ -91,8 +93,8 @@ public class Main {
         }
         Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
         String position = query.getOrDefault("pos", "ALL").toUpperCase(Locale.ROOT);
-        if (!List.of("ALL", "QB", "RB", "WR", "TE").contains(position)) {
-            throw new IllegalArgumentException("pos must be ALL, QB, RB, WR, or TE.");
+        if (!List.of("ALL", "QB", "RB", "WR", "TE", "K", "DEF").contains(position)) {
+            throw new IllegalArgumentException("pos must be ALL, QB, RB, WR, TE, K, or DEF.");
         }
         ScoringFormat format = parseFormat(query.getOrDefault("format", "HALF_PPR"));
         String search = query.getOrDefault("q", "");
@@ -252,7 +254,31 @@ public class Main {
                 .append("\"momentumDifference\":").append(number(player.getMomentumDifference(format))).append(',')
                 .append("\"marketMomentum\":\"").append(player.getMarketMomentum(format)).append("\",")
                 .append("\"verdict\":\"").append(player.getVerdict(format)).append("\",")
-                .append("\"scoutTakeaway\":\"").append(escape(player.getScoutTakeaway(format))).append("\"}");
+                .append("\"scoutTakeaway\":\"").append(escape(player.getScoutTakeaway(format))).append("\",")
+                .append("\"receptions\":").append(number(player.getReceptions())).append(',')
+                .append("\"touchdowns\":").append(number(player.getTouchdowns())).append(',')
+                .append("\"turnovers\":").append(number(player.getTurnovers())).append(',')
+                .append("\"opportunity\":").append(number(player.getOpportunity())).append(',')
+                .append("\"opportunityLabel\":\"").append(escape(player.getOpportunityLabel())).append("\",")
+                .append("\"weeklyVolatility\":").append(player.hasWeeklyVolatility()).append(',');
+        appendWeekly(json, player.getWeeklyLog(), format);
+        json.append('}');
+    }
+
+    /** Adds the week-by-week points (null for weeks not played) and the weekly summary. */
+    private static void appendWeekly(StringBuilder json, WeeklyLog log, ScoringFormat format) {
+        json.append("\"gamesPlayed\":").append(log.getGamesPlayed()).append(',')
+                .append("\"bestWeek\":").append(number(log.getBestWeek(format))).append(',')
+                .append("\"worstWeek\":").append(number(log.getWorstWeek(format))).append(',')
+                .append("\"weeklySwing\":").append(number(log.getStandardDeviation(format))).append(',')
+                .append("\"weekly\":[");
+        for (int week = 1; week <= log.getWeeks(); week++) {
+            if (week > 1) {
+                json.append(',');
+            }
+            json.append(log.playedWeek(week) ? number(log.getPoints(week, format)) : "null");
+        }
+        json.append(']');
     }
 
     private static String number(double value) {
@@ -286,6 +312,17 @@ public class Main {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        // The full player list is a few megabytes of JSON; gzip shrinks it several times over.
+        String acceptEncoding = exchange.getRequestHeaders().getFirst("Accept-Encoding");
+        if (bytes.length > 2048 && acceptEncoding != null && acceptEncoding.contains("gzip")) {
+            ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+            try (GZIPOutputStream gzip = new GZIPOutputStream(compressed)) {
+                gzip.write(bytes);
+            }
+            bytes = compressed.toByteArray();
+            exchange.getResponseHeaders().set("Content-Encoding", "gzip");
+            exchange.getResponseHeaders().set("Vary", "Accept-Encoding");
+        }
         exchange.sendResponseHeaders(status, bytes.length);
         exchange.getResponseBody().write(bytes);
     }

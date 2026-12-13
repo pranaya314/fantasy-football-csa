@@ -20,6 +20,10 @@ public abstract class Player implements Comparable<Player> {
     private final double recentReceptions;
     private final double opportunity;
     private final boolean recentAvailable;
+    private WeeklyLog weeklyLog = new WeeklyLog(0);
+
+    /** With at least this many games, volatility comes from real week-to-week swings. */
+    public static final int MIN_GAMES_FOR_WEEKLY_VOLATILITY = 4;
 
     protected Player(
             String id,
@@ -68,7 +72,46 @@ public abstract class Player implements Comparable<Player> {
 
     public abstract double getPositionAdjustment();
 
-    public abstract double getVolatilityScore();
+    /** Each position's estimate of volatility, used until there are enough weekly games. */
+    public abstract double getPositionVolatility();
+
+    /** What counts as an opportunity for this position, e.g. "Targets" or "Kick attempts". */
+    public abstract String getOpportunityLabel();
+
+    /**
+     * How many rating points one fantasy point per game is worth. Kickers and defenses
+     * score fewer points than other positions, so they override this with a bigger scale.
+     */
+    protected double getPointsScale() {
+        return 3.35;
+    }
+
+    /**
+     * 0-100: how much this player's scoring jumps around from week to week.
+     * With enough games it uses the real weekly swings (standard deviation relative to the
+     * average); otherwise it falls back to the position's estimate.
+     */
+    public double getVolatilityScore() {
+        if (!hasWeeklyVolatility()) {
+            return getPositionVolatility();
+        }
+        double average = weeklyLog.getAverage(ScoringFormat.HALF_PPR);
+        double swing = weeklyLog.getStandardDeviation(ScoringFormat.HALF_PPR);
+        double relativeSwing = swing / Math.max(1.0, average);
+        return round(Math.max(10.0, Math.min(100.0, relativeSwing * 90.0)));
+    }
+
+    public boolean hasWeeklyVolatility() {
+        return weeklyLog.getGamesPlayed() >= MIN_GAMES_FOR_WEEKLY_VOLATILITY;
+    }
+
+    public WeeklyLog getWeeklyLog() {
+        return weeklyLog;
+    }
+
+    public void setWeeklyLog(WeeklyLog weeklyLog) {
+        this.weeklyLog = weeklyLog;
+    }
 
     public double getSeasonPoints(ScoringFormat format) {
         if (format == ScoringFormat.STANDARD) {
@@ -99,7 +142,7 @@ public abstract class Player implements Comparable<Player> {
 
     public double getRating(ScoringFormat format) {
         double pointsPerGame = getFantasyPointsPerGame(format);
-        double score = Math.min(78.0, pointsPerGame * 3.35);
+        double score = Math.min(78.0, pointsPerGame * getPointsScale());
         score += Math.min(10.0, Math.sqrt(Math.max(0.0, opportunity)) * 0.85);
         score += getPositionAdjustment();
 
@@ -136,6 +179,9 @@ public abstract class Player implements Comparable<Player> {
         }
         if (rating >= 52.0 && getVolatilityScore() >= 65.0) {
             return "HIGH-RISK FLEX";
+        }
+        if (rating >= 52.0) {
+            return "STEADY FLEX";
         }
         return "BENCH / SELL";
     }
@@ -193,6 +239,10 @@ public abstract class Player implements Comparable<Player> {
 
     public double getOpportunity() {
         return opportunity;
+    }
+
+    public double getReceptions() {
+        return receptions;
     }
 
     public double getTurnovers() {

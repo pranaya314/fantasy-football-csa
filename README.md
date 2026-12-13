@@ -1,9 +1,11 @@
 # Fantasy Football Rookie Rater
 
 A dependency-free Java 17 fantasy football rating demo with a Bootstrap 5 dashboard.
-It loads active NFL quarterbacks, running backs, wide receivers, and tight ends plus
-season and completed-week stats from Sleeper's public NFL API. Player headshots load from
-Sleeper's CDN, with initials shown if an image is unavailable. If the feed is unavailable,
+It loads active NFL quarterbacks, running backs, wide receivers, tight ends, kickers, and
+team defenses plus season stats and every completed week's stats from Sleeper's public NFL
+API. Click any player to see their stats and a week-by-week points chart. Player headshots
+(and team logos for defenses) load from Sleeper's CDN, with initials shown if an image is
+unavailable. If the feed is unavailable,
 the app starts with a small labeled sample dataset.
 
 ## Run locally
@@ -22,7 +24,9 @@ or Gradle are used.
 ## API
 
 - `GET /api/health`
-- `GET /api/players?pos=ALL&format=PPR`
+- `GET /api/players?pos=ALL&format=PPR` (`pos` can be `ALL`, `QB`, `RB`, `WR`, `TE`, `K`, or `DEF`).
+  Each player includes `weekly`, their points in every completed week (`null` for weeks they
+  didn't play), plus best week, worst week, and typical weekly swing.
 - `GET /api/players/{sleeper-player-id}?format=HALF_PPR`
 - `GET /api/compare?a={player-id}&b={player-id}&format=STANDARD`
 - `GET /api/waivers?format=HALF_PPR`: Sleeper's most-added players from the last 24 hours,
@@ -52,8 +56,13 @@ an unavailable or slow Sleeper API does not block Render's health check.
 
 ## AP CSA concepts
 
-- **Inheritance:** `Player` is extended by the QB, RB, WR, and TE classes.
-- **Polymorphism:** position-specific subclasses implement adjustments and volatility.
+- **Inheritance:** `Player` is extended by the QB, RB, WR, TE, `Kicker`, and `Defense` classes.
+- **Polymorphism:** each subclass implements its own position adjustment, volatility estimate,
+  and opportunity label, and `Kicker`/`Defense` override `getPointsScale()` because they score
+  fewer points.
+- **2D arrays:** `WeeklyLog` stores a player's season as `double[week][scoringFormat]` and
+  traverses it to find the average, standard deviation, best week, and worst week. With four or
+  more games, volatility comes from those real weekly swings.
 - **Encapsulation:** player data is private and exposed through methods.
 - **ArrayList algorithms:** the database filters and sorts player collections.
 - **Comparable:** `Player` implements `Comparable<Player>` for rating-based sorting, and

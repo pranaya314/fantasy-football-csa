@@ -18,7 +18,12 @@ public class TightEnd extends Player {
     }
 
     @Override
-    public double getVolatilityScore() {
+    public double getPositionVolatility() {
         return Math.max(35.0, Math.min(100.0, 88.0 - getOpportunity() * 0.13));
+    }
+
+    @Override
+    public String getOpportunityLabel() {
+        return "Targets";
     }
 }

@@ -112,6 +112,36 @@
         .waiver-rating { font-size:1.6rem; font-weight:900; line-height:1; letter-spacing:-.05em; color:#fff; font-variant-numeric:tabular-nums; margin-bottom:.3rem; }
         .adds-bar { height:6px; margin-top:.35rem; border-radius:99px; background:#263347; overflow:hidden; }
         .adds-bar span { display:block; height:100%; border-radius:99px; background:#f9a8d4; }
+        .player-card, .waiver-row { cursor:pointer; }
+        .player-card:focus-visible, .waiver-row:focus-visible { outline:2px solid #f9a8d4; outline-offset:2px; }
+        .verdict-steady { background:rgba(45,212,191,.13); color:#7ee7d6; }
+        .spark-row { display:flex; align-items:center; gap:.55rem; margin-top:.75rem; color:#c2cddd; font-size:.66rem; }
+        .spark-row svg { flex:0 0 auto; overflow:visible; }
+        .spark-row b { color:#fff; font-size:.78rem; font-variant-numeric:tabular-nums; }
+        .player-avatar-lg { width:72px; height:72px; font-size:1.1rem; }
+        .detail-rating { font-size:2.6rem; font-weight:900; line-height:1; letter-spacing:-.05em; color:#fff; }
+        .detail-tiles { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:.55rem; }
+        .detail-tile { background:#0c121d; border:1px solid var(--line); border-radius:10px; padding:.6rem .7rem; }
+        .detail-tile b { display:block; font-size:1.08rem; }
+        .detail-tile span { color:var(--muted); font-size:.68rem; }
+        .chart-wrap { position:relative; }
+        .week-chart { display:block; width:100%; }
+        .week-chart .grid { stroke:rgba(255,255,255,.09); stroke-width:1; }
+        .week-chart .tick { fill:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
+        .week-chart .bar { fill:#d1258f; transition:fill .12s ease; }
+        .week-chart .bar.active { fill:#ec5fb2; }
+        .week-chart .missed { stroke:#8391a7; stroke-width:2.5; stroke-linecap:round; }
+        .week-chart .avg-line { stroke:#91a0b6; stroke-width:1.5; stroke-dasharray:6 4; }
+        .week-chart .avg-label { fill:#c2cddd; font-size:11px; font-weight:700; }
+        .week-chart .value-label { fill:#edf2fa; font-size:11px; font-weight:800; }
+        .week-chart .hit { fill:transparent; outline:none; cursor:default; }
+        .week-chart .hit:focus-visible { stroke:#f9a8d4; stroke-width:1.5; }
+        .chart-tooltip { position:absolute; z-index:2; pointer-events:none; transform:translate(-50%, calc(-100% - 8px)); background:#0b1220; border:1px solid rgba(255,255,255,.14); border-radius:8px; padding:.35rem .6rem; font-size:.72rem; color:var(--muted); white-space:nowrap; box-shadow:0 8px 20px rgba(0,0,0,.35); }
+        .chart-tooltip b { display:block; color:#fff; font-size:.95rem; }
+        .weekly-table { --bs-table-bg:transparent; font-size:.8rem; }
+        @media (max-width: 767px) {
+            .detail-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+        }
         @media (max-width: 767px) {
             .waiver-row { grid-template-columns:1.6rem minmax(0,1fr) auto; grid-template-areas:"rank player score" ". adds adds" ". note note"; }
         }
@@ -162,6 +192,8 @@
                 <button class="filter-btn" data-pos="RB">RB</button>
                 <button class="filter-btn" data-pos="WR">WR</button>
                 <button class="filter-btn" data-pos="TE">TE</button>
+                <button class="filter-btn" data-pos="K">K</button>
+                <button class="filter-btn" data-pos="DEF">DEF</button>
                 <button class="filter-btn" id="rookie-filter"><i class="bi bi-stars me-1"></i>Rookies</button>
             </div>
             <div class="col-xl-2 col-lg-2">
@@ -253,8 +285,9 @@
                         <div class="col-sm-6"><b>Base signal</b><br>Scoring pace × 3.35, capped at 78.</div>
                         <div class="col-sm-6"><b>Opportunity</b><br>Touch, target, or passing workload.</div>
                         <div class="col-sm-6"><b>Momentum</b><br>Recent 3-game PPG vs. season PPG, capped ±8.</div>
-                        <div class="col-sm-6"><b>Risk</b><br>Position volatility, TD dependency, and turnovers.</div>
+                        <div class="col-sm-6"><b>Risk</b><br>Week-to-week swings (once a player has 4+ games), TD dependency, and turnovers.</div>
                     </div>
+                    <p class="mt-2 mb-0">Kickers and defenses score fewer points than other positions, so their scoring pace uses a bigger multiplier. A top kicker or defense lands in the same range as a top player at any other position. Click any player to see their week-by-week scoring.</p>
                     <p class="footer-note mt-3 mb-0">Live stats are supplied by Sleeper. Weekly point ranges and ratings are estimates from this educational demo—not official projections or betting advice.</p>
                 </div>
             </details>
@@ -281,6 +314,17 @@
         </div>
     </div>
 </div>
+<div class="modal fade" id="playerModal" tabindex="-1" aria-labelledby="detail-name" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header align-items-start gap-3">
+                <div class="d-flex align-items-center gap-3 flex-grow-1" id="detail-head"></div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="detail-body"></div>
+        </div>
+    </div>
+</div>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
 <script>
     const state = { players: [], position: "ALL", rookies: false, page: 1, pageSize: 48, view: "board", waivers: null };
@@ -298,8 +342,11 @@
     const verdictClass = (verdict) => ({
         "MUST START": "verdict-start", "LOCKED IN": "verdict-locked",
         "BREAKOUT SURGE": "verdict-breakout", "HIGH-RISK FLEX": "verdict-risk",
-        "BENCH / SELL": "verdict-bench"
+        "STEADY FLEX": "verdict-steady", "BENCH / SELL": "verdict-bench"
     })[verdict] || "verdict-bench";
+    // Every player object we've loaded (board and waiver wire), by Sleeper ID, for the detail view.
+    const playerIndex = new Map();
+    const indexPlayers = (players) => players.forEach((player) => playerIndex.set(player.id, player));
 
     let liveDataRetryTimer;
 
@@ -317,6 +364,7 @@
             if (!response.ok) throw new Error(`Player feed returned HTTP ${response.status}`);
             const data = await response.json();
             state.players = data.players || [];
+            indexPlayers(state.players);
             state.page = 1;
             $("#player-count").textContent = data.count.toLocaleString();
             $("#season-label").textContent = data.season;
@@ -350,14 +398,18 @@
             .map((part) => part[0]).join("").toUpperCase() || "?";
         return `<span class="player-avatar player-avatar-${size}" role="img" aria-label="${esc(player.name)}">
             <span aria-hidden="true">${esc(initials)}</span>
-            <img data-headshot-id="${esc(player.id)}" alt="" loading="lazy" decoding="async">
+            <img data-headshot-id="${esc(player.id)}" data-team-logo="${player.position === "DEF" ? esc(player.team) : ""}" alt="" loading="lazy" decoding="async">
         </span>`;
     }
 
     function loadHeadshots(root) {
         root.querySelectorAll(".player-avatar img[data-headshot-id]").forEach((image) => {
             image.addEventListener("error", () => image.remove(), { once: true });
-            image.src = `https://sleepercdn.com/content/nfl/players/thumb/${encodeURIComponent(image.dataset.headshotId)}.jpg`;
+            // Defenses get their team logo; everyone else gets a headshot.
+            const team = image.dataset.teamLogo;
+            image.src = team
+                ? `https://sleepercdn.com/images/team_logos/nfl/${encodeURIComponent(team.toLowerCase())}.png`
+                : `https://sleepercdn.com/content/nfl/players/thumb/${encodeURIComponent(image.dataset.headshotId)}.jpg`;
         });
     }
 
@@ -408,7 +460,7 @@
                 : player.marketMomentum === "FALLING" ? "bi-arrow-down-right" : "bi-dash";
             const injury = player.injuryStatus ? `<span class="badge text-bg-warning ms-1">${esc(player.injuryStatus)}</span>` : "";
             return `<div class="col-12 col-md-6 col-xl-4">
-                <article class="player-card" style="animation-delay:${Math.min(index % 48, 12) * 22}ms">
+                <article class="player-card" data-player="${esc(player.id)}" tabindex="0" role="button" aria-label="Open stats for ${esc(player.name)}" style="animation-delay:${Math.min(index % 48, 12) * 22}ms">
                     <div class="player-top">
                         <div class="player-info">${playerAvatar(player, "md")}
                             <div><div class="player-name">${esc(player.name)}</div>
@@ -426,6 +478,7 @@
                         <div class="metric"><b class="${momentumClass(player.marketMomentum)}">${ratingText(player.recentPointsPerGame)}</b><span>${player.recentDataAvailable ? "Recent 3 PPG" : "Recent unavailable"}</span></div>
                         <div class="metric"><b class="${momentumClass(player.marketMomentum)}"><i class="bi ${direction}"></i> ${player.momentumDifference > 0 ? "+" : ""}${ratingText(player.momentumDifference)}</b><span>Momentum</span></div>
                     </div>
+                    ${sparkline(player)}
                     <div class="card-actions">
                         <span class="player-meta">Volatility <b>${ratingText(player.volatilityScore)}</b>/100</span>
                         <button class="btn btn-sm btn-compare" data-compare="${esc(player.id)}"><i class="bi bi-arrow-left-right me-1"></i>Compare</button>
@@ -442,12 +495,41 @@
         });
     }
 
+    /** A small trend line of weekly points for a player card. It bridges missed weeks; the detail chart shows them. */
+    function sparkline(player) {
+        const weekly = player.weekly || [];
+        const played = weekly.filter((value) => value !== null);
+        if (played.length < 2) {
+            return '<div class="spark-row"><span>Weekly trend appears after two games</span></div>';
+        }
+        const width = 150, height = 26, pad = 3;
+        const high = Math.max(...played), low = Math.min(0, ...played);
+        const x = (index) => pad + index * (width - pad * 2) / Math.max(1, weekly.length - 1);
+        const y = (value) => height - pad - (value - low) / Math.max(1, high - low) * (height - pad * 2);
+        let path = "", lastIndex = 0;
+        weekly.forEach((value, index) => {
+            if (value === null) return;
+            path += `${path ? "L" : "M"}${x(index).toFixed(1)},${y(value).toFixed(1)}`;
+            lastIndex = index;
+        });
+        const last = weekly[lastIndex];
+        return `<div class="spark-row">
+            <span>Weekly</span>
+            <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true">
+                <path d="${path}" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+                <circle cx="${x(lastIndex).toFixed(1)}" cy="${y(last).toFixed(1)}" r="4" fill="#fff" stroke="#3b0f2c" stroke-width="2"/>
+            </svg>
+            <span>Wk ${lastIndex + 1} <b>${ratingText(last)}</b></span>
+        </div>`;
+    }
+
     async function refreshWaivers() {
         const query = new URLSearchParams({ format: $("#format").value });
         try {
             const response = await fetch(`/api/waivers?${query}`);
             if (!response.ok) throw new Error(`Waiver feed returned HTTP ${response.status}`);
             state.waivers = await response.json();
+            indexPlayers((state.waivers.targets || []).map((target) => target.player));
             renderWaivers();
         } catch (error) {
             $("#waiver-list").innerHTML = `<div class="alert alert-danger mb-0">${esc(error.message)}</div>`;
@@ -481,7 +563,7 @@
             const injury = player.injuryStatus ? `<span class="badge text-bg-warning ms-1">${esc(player.injuryStatus)}</span>` : "";
             const rookie = player.rookie ? ' <span class="badge text-bg-info ms-1">ROOKIE</span>' : "";
             const width = Math.max(3, Math.round(adds / mostAdds * 100));
-            return `<article class="waiver-row" style="animation-delay:${Math.min(index, 12) * 22}ms">
+            return `<article class="waiver-row" data-player="${esc(player.id)}" tabindex="0" role="button" aria-label="Open stats for ${esc(player.name)}" style="animation-delay:${Math.min(index, 12) * 22}ms">
                 <div class="waiver-rank">${index + 1}</div>
                 <div class="waiver-player player-info">${playerAvatar(player, "md")}
                     <div><div class="player-name">${esc(player.name)}</div>
@@ -512,6 +594,175 @@
         });
         if (onWaivers) refreshWaivers();
     }
+
+    // ---- Player detail window -------------------------------------------------------
+    let detailPlayer = null;
+    const countText = (value) => Number.isInteger(Number(value)) ? String(Number(value)) : ratingText(value);
+
+    function openPlayer(id) {
+        const player = playerIndex.get(id);
+        if (!player) return;
+        detailPlayer = player;
+        renderDetail(player);
+        bootstrap.Modal.getOrCreateInstance($("#playerModal")).show();
+    }
+
+    function renderDetail(player) {
+        const injury = player.injuryStatus ? `<span class="badge text-bg-warning ms-1">${esc(player.injuryStatus)}</span>` : "";
+        const rookie = player.rookie ? ' <span class="badge text-bg-info ms-1">ROOKIE</span>' : "";
+        $("#detail-head").innerHTML = `${playerAvatar(player, "lg")}
+            <div class="flex-grow-1">
+                <h2 class="fs-4 fw-bold mb-1" id="detail-name">${esc(player.name)}</h2>
+                <div class="player-meta">${esc(player.position)} · ${esc(player.team)}${injury}${rookie}</div>
+                <div class="mt-2"><span class="verdict ${verdictClass(player.verdict)}">${esc(player.verdict)}</span></div>
+            </div>
+            <div class="text-end"><div class="detail-rating">${ratingText(player.rating)}</div><div class="rating-label">SOVEREIGN RATING</div></div>`;
+        loadHeadshots($("#detail-head"));
+
+        const hasWeeks = (player.weekly || []).some((value) => value !== null);
+        const skill = ["QB", "RB", "WR", "TE"].includes(player.position);
+        const tiles = [
+            [ratingText(player.seasonPPG), "Season points per game"],
+            [ratingText(player.recentPointsPerGame), player.recentDataAvailable ? "Last 3 weeks per game" : "Recent weeks unavailable"],
+            [countText(hasWeeks ? player.gamesPlayed : player.games), "Games played"],
+            [`${ratingText(player.floorRating)} – ${ratingText(player.ceilingRating)}`, "Floor to ceiling rating"],
+        ];
+        if (hasWeeks) {
+            tiles.push([ratingText(player.bestWeek), "Best week"], [ratingText(player.worstWeek), "Worst week"],
+                [`± ${ratingText(player.weeklySwing)}`, "Typical weekly swing"]);
+        }
+        tiles.push([`${ratingText(player.volatilityScore)}<small class="muted">/100</small>`,
+            player.weeklyVolatility ? "Volatility, from weekly scores" : "Volatility, position estimate"]);
+        tiles.push([countText(player.opportunity), player.opportunityLabel]);
+        if (player.position !== "K") tiles.push([countText(player.touchdowns), player.position === "DEF" ? "Defensive TDs" : "Touchdowns"]);
+        if (["RB", "WR", "TE"].includes(player.position)) tiles.push([countText(player.receptions), "Receptions"]);
+        if (skill) tiles.push([countText(player.turnovers), "Turnovers"]);
+
+        const formatName = $("#format").selectedOptions[0].textContent;
+        $("#detail-body").innerHTML = `
+            <p class="takeaway mt-0">${esc(player.scoutTakeaway)}</p>
+            <div class="detail-tiles">${tiles.map(([value, label]) =>
+                `<div class="detail-tile"><b>${value}</b><span>${esc(label)}</span></div>`).join("")}</div>
+            <div class="d-flex justify-content-between align-items-end mt-4 mb-2">
+                <div><div class="eyebrow">Week by week</div><div class="fw-bold">Fantasy points per week · ${esc(formatName)}</div></div>
+            </div>
+            ${hasWeeks
+                ? `<div class="chart-wrap" id="week-chart"></div>
+                   <details class="mt-2 small"><summary class="muted">Show as a table</summary>
+                       <table class="table table-sm weekly-table mt-2 mb-0"><thead><tr><th>Week</th><th class="text-end">Points</th></tr></thead>
+                       <tbody>${player.weekly.map((value, index) => `<tr><td>${index + 1}</td><td class="text-end">${value === null ? '<span class="muted">Did not play</span>' : ratingText(value)}</td></tr>`).join("")}</tbody></table>
+                   </details>`
+                : '<div class="alert alert-secondary mb-0">Week-by-week scoring appears once live Sleeper data is loaded and this player has played a game.</div>'}`;
+    }
+
+    /** Clean axis steps: picks 2, 5, 10, 20... so there are about four gridlines. */
+    function niceStep(range) {
+        const rough = Math.max(range, 1) / 4;
+        const magnitude = 10 ** Math.floor(Math.log10(rough));
+        const step = [1, 2, 2.5, 5, 10].map((m) => m * magnitude).find((s) => s >= rough);
+        return step || magnitude * 10;
+    }
+
+    /** Draws the weekly points column chart at the container's real width. */
+    function drawWeekChart(player) {
+        const holder = $("#week-chart");
+        if (!holder) return;
+        const weekly = player.weekly;
+        const values = weekly.filter((value) => value !== null);
+        const average = values.reduce((sum, value) => sum + value, 0) / values.length;
+        const width = Math.max(300, holder.clientWidth), height = 230;
+        const margin = { top: 22, right: 70, bottom: 28, left: 34 };
+        const plotW = width - margin.left - margin.right, plotH = height - margin.top - margin.bottom;
+        const step = niceStep(Math.max(...values, average) - Math.min(0, ...values));
+        const top = Math.ceil(Math.max(...values, average, 1) / step) * step;
+        const bottom = Math.min(0, Math.floor(Math.min(...values) / step) * step);
+        const y = (value) => margin.top + (top - value) / (top - bottom) * plotH;
+        const band = plotW / weekly.length;
+        const barW = Math.min(24, band * 0.62);
+        const cx = (index) => margin.left + band * (index + 0.5);
+        const labelEvery = band < 26 ? 2 : 1;
+        const bestIndex = weekly.indexOf(Math.max(...values));
+
+        const ticks = [];
+        for (let value = bottom; value <= top + 1e-9; value += step) ticks.push(value);
+        const grid = ticks.map((value) => `<line class="grid" x1="${margin.left}" x2="${margin.left + plotW}" y1="${y(value)}" y2="${y(value)}"/>
+            <text class="tick" x="${margin.left - 8}" y="${y(value) + 4}" text-anchor="end">${countText(Math.round(value * 10) / 10)}</text>`).join("");
+
+        const marks = weekly.map((value, index) => {
+            const label = (index + 1) % labelEvery === 0 || index === 0
+                ? `<text class="tick" x="${cx(index)}" y="${height - 8}" text-anchor="middle">${index + 1}</text>` : "";
+            if (value === null) {
+                return `${label}<line class="missed" x1="${cx(index) - 4}" x2="${cx(index) + 4}" y1="${y(0)}" y2="${y(0)}"/>`;
+            }
+            // Square end on the zero line, 4px rounded corners on the scoring end.
+            const x0 = cx(index) - barW / 2, x1 = cx(index) + barW / 2;
+            const base = y(0), end = value === 0 ? base - 2 : y(value);
+            const r = Math.min(4, Math.abs(base - end) / 2, barW / 2);
+            const dir = end < base ? 1 : -1;
+            const path = `M${x0},${base} V${end + dir * r} Q${x0},${end} ${x0 + r},${end} H${x1 - r} Q${x1},${end} ${x1},${end + dir * r} V${base} Z`;
+            const best = index === bestIndex
+                ? `<text class="value-label" x="${cx(index)}" y="${end - 6}" text-anchor="middle">${ratingText(value)}</text>` : "";
+            return `${label}<path class="bar" data-week="${index}" d="${path}"/>${best}`;
+        }).join("");
+
+        const hits = weekly.map((value, index) => `<rect class="hit" data-week="${index}" tabindex="0" x="${cx(index) - band / 2}" y="${margin.top}" width="${band}" height="${plotH}"
+            aria-label="Week ${index + 1}: ${value === null ? "did not play" : `${ratingText(value)} points`}"></rect>`).join("");
+
+        holder.innerHTML = `<svg class="week-chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img"
+                aria-label="${esc(player.name)}: fantasy points in each of ${weekly.length} weeks, averaging ${ratingText(average)}">
+            ${grid}
+            <line class="grid" x1="${margin.left}" x2="${margin.left + plotW}" y1="${y(0)}" y2="${y(0)}" style="stroke:rgba(255,255,255,.22)"/>
+            ${marks}
+            <line class="avg-line" x1="${margin.left}" x2="${margin.left + plotW}" y1="${y(average)}" y2="${y(average)}"/>
+            <text class="avg-label" x="${margin.left + plotW + 8}" y="${y(average) + 4}">Avg ${ratingText(average)}</text>
+            ${hits}
+        </svg><div class="chart-tooltip d-none" role="status"></div>`;
+
+        const tooltip = holder.querySelector(".chart-tooltip");
+        const show = (target) => {
+            const index = Number(target.dataset.week);
+            const value = weekly[index];
+            holder.querySelectorAll(".bar.active").forEach((bar) => bar.classList.remove("active"));
+            holder.querySelector(`.bar[data-week="${index}"]`)?.classList.add("active");
+            tooltip.replaceChildren();
+            const strong = document.createElement("b");
+            strong.textContent = value === null ? "Did not play" : `${ratingText(value)} pts`;
+            tooltip.append(strong, document.createTextNode(`Week ${index + 1}`));
+            tooltip.style.left = `${cx(index)}px`;
+            tooltip.style.top = `${value === null ? y(0) : Math.min(y(value), y(0))}px`;
+            tooltip.classList.remove("d-none");
+        };
+        const hide = () => {
+            tooltip.classList.add("d-none");
+            holder.querySelectorAll(".bar.active").forEach((bar) => bar.classList.remove("active"));
+        };
+        holder.querySelectorAll(".hit").forEach((hit) => {
+            hit.addEventListener("pointerenter", () => show(hit));
+            hit.addEventListener("focus", () => show(hit));
+            hit.addEventListener("pointerleave", hide);
+            hit.addEventListener("blur", hide);
+        });
+    }
+
+    $("#playerModal").addEventListener("shown.bs.modal", () => detailPlayer && drawWeekChart(detailPlayer));
+    window.addEventListener("resize", () => {
+        if (detailPlayer && $("#playerModal").classList.contains("show")) drawWeekChart(detailPlayer);
+    });
+    // Click or press Enter on a player card or waiver row to open its details.
+    ["#player-grid", "#waiver-list"].forEach((selector) => {
+        $(selector).addEventListener("click", (event) => {
+            if (event.target.closest("[data-compare]")) return;
+            const card = event.target.closest("[data-player]");
+            if (card) openPlayer(card.dataset.player);
+        });
+        $(selector).addEventListener("keydown", (event) => {
+            const card = event.target.closest("[data-player]");
+            if (card && event.target === card && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                openPlayer(card.dataset.player);
+            }
+        });
+    });
 
     function populateComparison() {
         const selectOptions = state.players.slice(0, 500).map((player) =>

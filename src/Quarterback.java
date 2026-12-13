@@ -19,7 +19,12 @@ public class Quarterback extends Player {
     }
 
     @Override
-    public double getVolatilityScore() {
+    public double getPositionVolatility() {
         return Math.min(100.0, 40.0 + getTurnovers() * 1.2);
+    }
+
+    @Override
+    public String getOpportunityLabel() {
+        return "Pass + rush attempts";
     }
 }
