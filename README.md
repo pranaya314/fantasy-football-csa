@@ -29,6 +29,9 @@ or Gradle are used.
   didn't play), plus best week, worst week, and typical weekly swing.
 - `GET /api/players/{sleeper-player-id}?format=HALF_PPR`
 - `GET /api/compare?a={player-id}&b={player-id}&format=STANDARD`
+- `GET /api/trade?give={id},{id}&get={id}&format=HALF_PPR`: up to 4 players per side; returns
+  each player's trade value, each side's total, a verdict (`CLEAR WIN`, `SLIGHT WIN`,
+  `FAIR TRADE`, `SLIGHT LOSS`, `CLEAR LOSS`, or `INCOMPLETE`), and a summary
 - `GET /api/waivers?format=HALF_PPR`: Sleeper's most-added players from the last 24 hours,
   each with an add count, a pickup verdict (`PRIORITY ADD`, `SOLID PICKUP`, or `HYPE CHECK`),
   and a short note
@@ -69,7 +72,12 @@ an unavailable or slow Sleeper API does not block Render's health check.
   `WaiverTarget` implements `Comparable<WaiverTarget>` to sort pickups by add count.
 - **Composition:** a `WaiverTarget` has a `Player` plus its add count, and uses the player's
   rating and momentum to decide its pickup verdict.
-- **Linear search:** `PlayerDatabase.findPlayer` matches Sleeper's trending player IDs to players.
+- **Linear search:** `PlayerDatabase.findPlayer` matches Sleeper's trending player IDs to players,
+  and `Trade` searches both sides for the best player in the deal.
+- **Trade analyzer:** `Trade` keeps two `ArrayList<Player>` sides and loops over them to total
+  each side's trade value. A player's trade value is their rating above
+  `getReplacementRating()` (a waiver-level player at their position, overridden by
+  `Quarterback`, `Kicker`, and `Defense`), curved with `Math.pow(..., 1.5)` so stars count extra.
 
 Ratings and weekly ranges are educational estimates based on public historical/current
 stats, not official projections or guarantees. The current public feed does not supply

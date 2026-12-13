@@ -27,4 +27,10 @@ public class Quarterback extends Player {
     public String getOpportunityLabel() {
         return "Pass + rush attempts";
     }
+
+    /** Most leagues start one QB, so a solid starter is usually on waivers. */
+    @Override
+    public double getReplacementRating() {
+        return 60.0;
+    }
 }

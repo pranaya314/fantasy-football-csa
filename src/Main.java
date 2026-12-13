@@ -7,10 +7,13 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -56,6 +59,8 @@ public class Main {
                 serveComparison(exchange);
             } else if (path.equals("/api/waivers")) {
                 serveWaivers(exchange);
+            } else if (path.equals("/api/trade")) {
+                serveTrade(exchange);
             } else {
                 sendJson(exchange, 404, "{\"error\":\"Not found\"}");
             }
@@ -193,6 +198,81 @@ public class Main {
         }
         json.append("]}");
         sendJson(exchange, 200, json.toString());
+    }
+
+    private static void serveTrade(HttpExchange exchange) throws IOException {
+        if (!exchange.getRequestMethod().equals("GET")) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+        ScoringFormat format = parseFormat(query.getOrDefault("format", "HALF_PPR"));
+        List<String> giveIds = parseIds(query.getOrDefault("give", ""));
+        List<String> getIds = parseIds(query.getOrDefault("get", ""));
+        if (giveIds.isEmpty() && getIds.isEmpty()) {
+            throw new IllegalArgumentException("Add at least one player with give or get.");
+        }
+        if (giveIds.size() > Trade.MAX_PLAYERS_PER_SIDE || getIds.size() > Trade.MAX_PLAYERS_PER_SIDE) {
+            throw new IllegalArgumentException("Each side can have at most "
+                    + Trade.MAX_PLAYERS_PER_SIDE + " players.");
+        }
+        List<Player> give = new ArrayList<>();
+        List<Player> get = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String id : giveIds) {
+            if (!seen.add(id)) {
+                throw new IllegalArgumentException("A player can only appear once in a trade.");
+            }
+            give.add(database.findPlayer(id));
+        }
+        for (String id : getIds) {
+            if (!seen.add(id)) {
+                throw new IllegalArgumentException("A player can only appear once in a trade.");
+            }
+            get.add(database.findPlayer(id));
+        }
+        if (give.contains(null) || get.contains(null)) {
+            sendJson(exchange, 404, "{\"error\":\"One or more players were not found.\"}");
+            return;
+        }
+        Trade trade = new Trade(give, get, format);
+        StringBuilder json = new StringBuilder("{\"format\":\"").append(format.name())
+                .append("\",\"verdict\":\"").append(escape(trade.getVerdict()))
+                .append("\",\"summary\":\"").append(escape(trade.getSummary()))
+                .append("\",\"valueChange\":").append(number(trade.getValueChange()))
+                .append(",\"give\":");
+        appendTradeSide(json, give, trade.getGiveValue(), trade.getGiveRating(), format);
+        json.append(",\"get\":");
+        appendTradeSide(json, get, trade.getGetValue(), trade.getGetRating(), format);
+        json.append('}');
+        sendJson(exchange, 200, json.toString());
+    }
+
+    private static void appendTradeSide(StringBuilder json, List<Player> side, double totalValue,
+            double totalRating, ScoringFormat format) {
+        json.append("{\"totalValue\":").append(number(totalValue))
+                .append(",\"totalRating\":").append(number(totalRating))
+                .append(",\"players\":[");
+        for (int i = 0; i < side.size(); i++) {
+            if (i > 0) {
+                json.append(',');
+            }
+            json.append("{\"tradeValue\":").append(number(Trade.tradeValue(side.get(i), format)))
+                    .append(",\"player\":");
+            appendPlayer(json, side.get(i), format);
+            json.append('}');
+        }
+        json.append("]}");
+    }
+
+    private static List<String> parseIds(String value) {
+        List<String> ids = new ArrayList<>();
+        for (String part : value.split(",")) {
+            if (!part.isBlank()) {
+                ids.add(part.trim());
+            }
+        }
+        return ids;
     }
 
     private static ScoringFormat parseFormat(String value) {

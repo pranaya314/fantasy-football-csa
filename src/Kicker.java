@@ -32,4 +32,10 @@ public class Kicker extends Player {
     public String getOpportunityLabel() {
         return "Kick attempts";
     }
+
+    /** Kickers are easy to stream, so only the very best add trade value. */
+    @Override
+    public double getReplacementRating() {
+        return 68.0;
+    }
 }

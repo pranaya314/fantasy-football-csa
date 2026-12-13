@@ -14,6 +14,8 @@ public class ModelTests {
         testWeeklyLogTracksEveryWeek();
         testVolatilityUsesRealWeeklySwings();
         testKickerAndDefenseRatings();
+        testTradeValueRewardsStars();
+        testTradeVerdicts();
         System.out.println("All Java model tests passed.");
     }
 
@@ -182,6 +184,48 @@ public class ModelTests {
         require(!eliteDefense.isRookie(), "A team defense is never a rookie.");
         require(eliteDefense.getOpportunityLabel().equals("Sacks + takeaways"),
                 "Defenses should describe their own kind of opportunity.");
+    }
+
+    private static Player receiver(String id, double pointsPerGame, double targets) {
+        return new WideReceiver(id, id, "TST", "", 3, 12, pointsPerGame * 12, pointsPerGame * 12,
+                pointsPerGame * 12, targets * 0.65, 0, targets, 0, 6, 0, pointsPerGame * 3, 3, 5,
+                targets, true);
+    }
+
+    private static void testTradeValueRewardsStars() {
+        ScoringFormat format = ScoringFormat.HALF_PPR;
+        Player star = receiver("star", 20, 130);
+        Player starter = receiver("starter", 14, 90);
+        Player waiver = receiver("waiver", 8, 50);
+        require(Trade.tradeValue(waiver, format) == 0.0, "A waiver-level player should have no trade value.");
+        require(Trade.tradeValue(star, format) > 2 * Trade.tradeValue(starter, format),
+                "One star should be worth more than two average starters.");
+        Player kicker = new Kicker("k", "Kicker", "TST", "", 4, 13,
+                136.5, 136.5, 136.5, 0, 0, 0, 0, 0, 0, 31.5, 3, 0, 65, true);
+        require(kicker.getRating(format) > starter.getRating(format)
+                        && Trade.tradeValue(kicker, format) < Trade.tradeValue(starter, format),
+                "A top kicker should be worth less in a trade than a starting receiver, "
+                        + "because kickers are easy to replace.");
+    }
+
+    private static void testTradeVerdicts() {
+        ScoringFormat format = ScoringFormat.HALF_PPR;
+        Player star = receiver("star", 20, 130);
+        Player starter = receiver("starter", 14, 90);
+        Player twin = receiver("twin", 14, 90);
+        Player flex = receiver("flex", 11, 70);
+        require(new Trade(List.of(starter), List.of(twin), format).getVerdict().equals("FAIR TRADE"),
+                "Equal players should make a fair trade.");
+        Trade twoForOne = new Trade(List.of(star), List.of(starter, flex), format);
+        require(twoForOne.getVerdict().equals("CLEAR LOSS"),
+                "Giving a star for two lesser players should be a clear loss.");
+        require(twoForOne.getValueChange() < 0, "Losing value should be negative.");
+        require(twoForOne.getSummary().contains("drop someone"),
+                "Getting more players than you give should mention roster space.");
+        require(new Trade(List.of(starter, flex), List.of(star), format).getVerdict().equals("CLEAR WIN"),
+                "Consolidating two lesser players into a star should be a clear win.");
+        require(new Trade(List.of(star), List.of(), format).getVerdict().equals("INCOMPLETE"),
+                "A trade with an empty side is incomplete.");
     }
 
     private static void require(boolean condition, String message) {

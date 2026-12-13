@@ -139,6 +139,29 @@
         .chart-tooltip { position:absolute; z-index:2; pointer-events:none; transform:translate(-50%, calc(-100% - 8px)); background:#0b1220; border:1px solid rgba(255,255,255,.14); border-radius:8px; padding:.35rem .6rem; font-size:.72rem; color:var(--muted); white-space:nowrap; box-shadow:0 8px 20px rgba(0,0,0,.35); }
         .chart-tooltip b { display:block; color:#fff; font-size:.95rem; }
         .weekly-table { --bs-table-bg:transparent; font-size:.8rem; }
+        .trade-side { height:100%; background:rgba(17,24,39,.85); border:1px solid var(--line); border-radius:16px; padding:1rem; }
+        .trade-side-title { font-size:1rem; font-weight:800; margin:0; letter-spacing:-.01em; }
+        .trade-search { position:relative; margin-bottom:.75rem; }
+        .trade-results { position:absolute; z-index:5; top:calc(100% + 4px); left:0; right:0; max-height:320px; overflow:auto; border:1px solid rgba(255,255,255,.14); border-radius:10px; box-shadow:0 14px 30px rgba(0,0,0,.4); }
+        .trade-option { display:flex; align-items:center; gap:.6rem; background:#0f1624; color:#edf2fa; border-color:var(--line); font-size:.85rem; }
+        .trade-option:hover, .trade-option:focus { background:#1b2436; color:#fff; }
+        .trade-option .rating-small { margin-left:auto; font-weight:800; font-variant-numeric:tabular-nums; }
+        .trade-players { display:grid; gap:.5rem; }
+        .trade-chip { display:flex; align-items:center; gap:.7rem; background:linear-gradient(155deg, var(--card-hi), var(--card)); border:1px solid var(--line); border-radius:12px; padding:.55rem .7rem; cursor:pointer; }
+        .trade-chip:focus-visible { outline:2px solid #f9a8d4; outline-offset:2px; }
+        .trade-chip .chip-name { font-weight:800; line-height:1.15; }
+        .trade-chip .chip-numbers { margin-left:auto; text-align:right; font-size:.72rem; color:#e6d9e2; line-height:1.3; }
+        .trade-chip .chip-numbers b { display:block; color:#fff; font-size:1.05rem; font-variant-numeric:tabular-nums; }
+        .trade-remove { border:0; background:rgba(5,9,16,.45); color:#fff; border-radius:8px; width:30px; height:30px; flex:0 0 auto; }
+        .trade-remove:hover, .trade-remove:focus-visible { background:rgba(5,9,16,.8); }
+        .trade-empty { border:1px dashed rgba(255,255,255,.14); border-radius:12px; padding:1.1rem; text-align:center; color:var(--muted); font-size:.82rem; }
+        .trade-result-card { background:rgba(17,24,39,.85); border:1px solid var(--line); border-radius:16px; padding:1.1rem 1.2rem; }
+        .trade-change { font-size:2.4rem; font-weight:900; line-height:1; letter-spacing:-.04em; color:#fff; }
+        .verdict-loss { background:rgba(239,68,68,.15); color:#fca5a5; }
+        .value-bars { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:.55rem .8rem; margin-top:1rem; font-size:.8rem; }
+        .value-bar { height:14px; border-radius:0 4px 4px 0; background:#d1258f; min-width:2px; }
+        .value-bar-track { background:#1b2436; border-radius:0 4px 4px 0; }
+        .value-bars b { font-variant-numeric:tabular-nums; }
         @media (max-width: 767px) {
             .detail-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); }
         }
@@ -180,7 +203,7 @@
 
     <section class="control-deck" aria-label="Player filters">
         <div class="row g-2 align-items-center">
-            <div class="col-xl-4 col-lg-5">
+            <div class="col-xl-4 col-lg-5" id="search-col">
                 <div class="input-group">
                     <span class="input-group-text bg-transparent border-secondary-subtle"><i class="bi bi-search"></i></span>
                     <input id="search" class="form-control" type="search" placeholder="Find a player or team…" autocomplete="off">
@@ -217,7 +240,59 @@
     <div class="view-tabs" role="tablist" aria-label="Views">
         <button class="view-tab active" data-view="board" role="tab" aria-selected="true"><i class="bi bi-grid-3x3-gap me-1"></i>Player board</button>
         <button class="view-tab" data-view="waivers" role="tab" aria-selected="false"><i class="bi bi-arrow-repeat me-1"></i>Waiver wire</button>
+        <button class="view-tab" data-view="trade" role="tab" aria-selected="false"><i class="bi bi-arrow-left-right me-1"></i>Trade analyzer</button>
     </div>
+
+    <section id="trade-view" class="d-none" aria-label="Trade analyzer">
+        <div class="section-head flex-wrap">
+            <div>
+                <div class="eyebrow mb-1">Trade analyzer</div>
+                <h2>Should you make this trade?</h2>
+                <div class="waiver-legend mt-1">Add up to 4 players to each side. Click a player to see their stats.</div>
+            </div>
+            <button class="btn btn-sm btn-outline-light" id="trade-clear"><i class="bi bi-x-lg me-1"></i>Clear trade</button>
+        </div>
+        <div class="row g-3">
+            <div class="col-lg-6">
+                <div class="trade-side">
+                    <div class="d-flex justify-content-between align-items-baseline mb-2">
+                        <h3 class="trade-side-title">You give</h3>
+                        <span class="muted small">Trade value <b class="text-white" id="trade-give-total">0</b></span>
+                    </div>
+                    <div class="trade-search" id="trade-search-give-wrap">
+                        <input class="form-control" id="trade-search-give" type="search" placeholder="Add a player you'd give…" autocomplete="off" aria-label="Search for a player you'd give">
+                        <div class="list-group trade-results d-none" id="trade-results-give"></div>
+                    </div>
+                    <div class="trade-players" id="trade-give"></div>
+                </div>
+            </div>
+            <div class="col-lg-6">
+                <div class="trade-side">
+                    <div class="d-flex justify-content-between align-items-baseline mb-2">
+                        <h3 class="trade-side-title">You get</h3>
+                        <span class="muted small">Trade value <b class="text-white" id="trade-get-total">0</b></span>
+                    </div>
+                    <div class="trade-search" id="trade-search-get-wrap">
+                        <input class="form-control" id="trade-search-get" type="search" placeholder="Add a player you'd get…" autocomplete="off" aria-label="Search for a player you'd get">
+                        <div class="list-group trade-results d-none" id="trade-results-get"></div>
+                    </div>
+                    <div class="trade-players" id="trade-get"></div>
+                </div>
+            </div>
+        </div>
+        <div id="trade-result" class="mt-3"></div>
+        <details class="inspector mt-3">
+            <summary><i class="bi bi-calculator brand-mark me-2"></i>How trade value works <i class="bi bi-chevron-down float-end muted"></i></summary>
+            <div class="inspector-content">
+                <p class="mb-2">Adding up ratings would say two average players beat one star, which isn't how fantasy trades work. Instead, each player's <b>trade value</b> is how far their rating is above a player you could pick up off waivers at the same position, and that gap is curved so stars count extra.</p>
+                <ul class="mb-0">
+                    <li>A waiver-level player is worth 0. A player rated 50 points above waiver level is worth 100.</li>
+                    <li>Quarterbacks, kickers, and defenses are easier to replace from waivers, so the same rating is worth less in a trade.</li>
+                    <li>Within 10% is a fair trade, and a gap of more than 25% is a clear win or loss.</li>
+                </ul>
+            </div>
+        </details>
+    </section>
 
     <section id="waiver-view" class="d-none" aria-label="Waiver wire">
         <div class="section-head flex-wrap">
@@ -322,6 +397,13 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body" id="detail-body"></div>
+            <div class="modal-footer justify-content-between">
+                <span class="muted small" id="detail-trade-note">Add this player to the trade analyzer</span>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-sm btn-outline-light" data-trade-add="give"><i class="bi bi-box-arrow-up-right me-1"></i>You give</button>
+                    <button class="btn btn-sm btn-outline-light" data-trade-add="get"><i class="bi bi-box-arrow-in-down-left me-1"></i>You get</button>
+                </div>
+            </div>
         </div>
     </div>
 </div>
@@ -386,6 +468,7 @@
                 liveDataRetryTimer = window.setTimeout(() => refreshPlayers({ quiet: true }), 10 * 1000);
             }
             if (state.view === "waivers") refreshWaivers();
+            if (state.view === "trade" && (trade.give.length || trade.get.length)) analyzeTrade();
         } catch (error) {
             $("#connection").className = "badge rounded-pill text-bg-danger";
             $("#connection").textContent = "OFFLINE";
@@ -583,17 +666,199 @@
 
     function setView(view) {
         state.view = view;
-        const onWaivers = view === "waivers";
-        $("#waiver-view").classList.toggle("d-none", !onWaivers);
-        $("#board-view").classList.toggle("d-none", onWaivers);
-        $("#sort-col").classList.toggle("d-none", onWaivers);
+        $("#board-view").classList.toggle("d-none", view !== "board");
+        $("#waiver-view").classList.toggle("d-none", view !== "waivers");
+        $("#trade-view").classList.toggle("d-none", view !== "trade");
+        // Sorting only applies to the board; search and position filters don't apply to trades.
+        $("#sort-col").classList.toggle("d-none", view !== "board");
+        $("#search-col").classList.toggle("d-none", view === "trade");
+        $("#position-filters").classList.toggle("d-none", view === "trade");
         document.querySelectorAll("[data-view]").forEach((tab) => {
             const active = tab.dataset.view === view;
             tab.classList.toggle("active", active);
             tab.setAttribute("aria-selected", String(active));
         });
-        if (onWaivers) refreshWaivers();
+        if (view === "waivers") refreshWaivers();
+        if (view === "trade") analyzeTrade();
     }
+
+    // ---- Trade analyzer -------------------------------------------------------------
+    const trade = { give: [], get: [] };   // Sleeper IDs on each side
+    const MAX_TRADE_PLAYERS = 4;
+    let tradeRequest = 0;                  // ignores answers to older requests
+    const tradeVerdictClass = (verdict) => ({
+        "CLEAR WIN": "verdict-start", "SLIGHT WIN": "verdict-steady", "FAIR TRADE": "verdict-locked",
+        "SLIGHT LOSS": "verdict-risk", "CLEAR LOSS": "verdict-loss"
+    })[verdict] || "verdict-bench";
+
+    function addToTrade(side, id) {
+        if (trade[side].length >= MAX_TRADE_PLAYERS || trade.give.includes(id) || trade.get.includes(id)) return false;
+        trade[side].push(id);
+        analyzeTrade();
+        return true;
+    }
+
+    function removeFromTrade(side, id) {
+        trade[side] = trade[side].filter((existing) => existing !== id);
+        analyzeTrade();
+    }
+
+    async function analyzeTrade() {
+        renderTradeSides(null);
+        if (!trade.give.length && !trade.get.length) {
+            $("#trade-result").innerHTML = '<div class="trade-empty">Add players to both sides to see who wins the trade.</div>';
+            return;
+        }
+        const request = ++tradeRequest;
+        const query = new URLSearchParams({ give: trade.give.join(","), get: trade.get.join(","), format: $("#format").value });
+        try {
+            const response = await fetch(`/api/trade?${query}`);
+            const data = await response.json();
+            if (request !== tradeRequest) return;
+            if (!response.ok) throw new Error(data.error || `Trade check returned HTTP ${response.status}`);
+            indexPlayers([...data.give.players, ...data.get.players].map((entry) => entry.player));
+            renderTradeSides(data);
+            renderTradeResult(data);
+        } catch (error) {
+            if (request === tradeRequest) {
+                $("#trade-result").innerHTML = `<div class="alert alert-danger mb-0">${esc(error.message)}</div>`;
+            }
+        }
+    }
+
+    /** Draws each side's players. Before the server answers, trade values show as "…". */
+    function renderTradeSides(data) {
+        ["give", "get"].forEach((side) => {
+            const values = new Map((data ? data[side].players : []).map((entry) => [entry.player.id, entry.tradeValue]));
+            const chips = trade[side].map((id) => {
+                const player = playerIndex.get(id);
+                if (!player) return "";
+                const value = values.has(id) ? ratingText(values.get(id)) : "…";
+                return `<div class="trade-chip" data-player="${esc(id)}" tabindex="0" role="button" aria-label="Open stats for ${esc(player.name)}">
+                    ${playerAvatar(player, "sm")}
+                    <div><div class="chip-name">${esc(player.name)}</div><div class="player-meta">${esc(player.position)} · ${esc(player.team)} · rating ${ratingText(player.rating)}</div></div>
+                    <div class="chip-numbers"><b>${value}</b>value</div>
+                    <button class="trade-remove" data-remove="${esc(id)}" data-side="${side}" aria-label="Remove ${esc(player.name)}"><i class="bi bi-x-lg"></i></button>
+                </div>`;
+            }).join("");
+            $(`#trade-${side}`).innerHTML = chips || `<div class="trade-empty">No players yet</div>`;
+            $(`#trade-${side}-total`).textContent = data ? ratingText(data[side].totalValue) : "…";
+            $(`#trade-search-${side}-wrap`).classList.toggle("d-none", trade[side].length >= MAX_TRADE_PLAYERS);
+            loadHeadshots($(`#trade-${side}`));
+        });
+        if (!trade.give.length && !trade.get.length) {
+            $("#trade-give-total").textContent = "0";
+            $("#trade-get-total").textContent = "0";
+        }
+    }
+
+    function renderTradeResult(data) {
+        if (data.verdict === "INCOMPLETE") {
+            $("#trade-result").innerHTML = `<div class="trade-empty">${esc(data.summary)}</div>`;
+            return;
+        }
+        const headline = {
+            "CLEAR WIN": "You win this trade", "SLIGHT WIN": "You come out slightly ahead", "FAIR TRADE": "This is a fair trade",
+            "SLIGHT LOSS": "You come out slightly behind", "CLEAR LOSS": "You lose this trade"
+        }[data.verdict] || data.verdict;
+        const most = Math.max(data.give.totalValue, data.get.totalValue, 1);
+        const bar = (label, value) => `<span class="muted">${label}</span>
+            <div class="value-bar-track"><div class="value-bar" style="width:${Math.max(0.5, value / most * 100)}%" title="${label}: ${ratingText(value)} trade value"></div></div>
+            <b>${ratingText(value)}</b>`;
+        const sign = data.valueChange > 0 ? "+" : "";
+        $("#trade-result").innerHTML = `<div class="trade-result-card">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                <div>
+                    <span class="verdict ${tradeVerdictClass(data.verdict)}">${esc(data.verdict)}</span>
+                    <h3 class="fs-4 fw-bold mt-2 mb-1">${esc(headline)}</h3>
+                    <p class="takeaway m-0" style="min-height:0">${esc(data.summary)}</p>
+                </div>
+                <div class="text-end"><div class="trade-change">${sign}${ratingText(data.valueChange)}</div><div class="rating-label">VALUE FOR YOU</div></div>
+            </div>
+            <div class="value-bars">${bar("You give", data.give.totalValue)}${bar("You get", data.get.totalValue)}</div>
+        </div>`;
+    }
+
+    async function searchTradePlayers(side) {
+        const input = $(`#trade-search-${side}`), results = $(`#trade-results-${side}`);
+        const text = input.value.trim();
+        if (text.length < 2) {
+            results.classList.add("d-none");
+            return;
+        }
+        const query = new URLSearchParams({ q: text, limit: "8", format: $("#format").value });
+        try {
+            const response = await fetch(`/api/players?${query}`);
+            const data = await response.json();
+            if (input.value.trim() !== text) return;
+            indexPlayers(data.players || []);
+            const taken = new Set([...trade.give, ...trade.get]);
+            const options = (data.players || []).filter((player) => !taken.has(player.id));
+            results.innerHTML = options.length
+                ? options.map((player) => `<button type="button" class="list-group-item list-group-item-action trade-option" data-add="${esc(player.id)}">
+                    ${playerAvatar(player, "sm")}<span><b>${esc(player.name)}</b> <span class="muted">${esc(player.position)} · ${esc(player.team)}</span></span>
+                    <span class="rating-small">${ratingText(player.rating)}</span></button>`).join("")
+                : '<div class="list-group-item trade-option muted">No players found</div>';
+            results.classList.remove("d-none");
+            loadHeadshots(results);
+        } catch (error) {
+            results.innerHTML = `<div class="list-group-item trade-option text-danger">${esc(error.message)}</div>`;
+            results.classList.remove("d-none");
+        }
+    }
+
+    ["give", "get"].forEach((side) => {
+        const input = $(`#trade-search-${side}`), results = $(`#trade-results-${side}`);
+        let timer;
+        input.addEventListener("input", () => {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => searchTradePlayers(side), 200);
+        });
+        input.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                const first = results.querySelector("[data-add]");
+                if (first) { event.preventDefault(); first.click(); }
+            } else if (event.key === "Escape") {
+                results.classList.add("d-none");
+            }
+        });
+        // mousedown keeps the input from losing focus before the click lands
+        results.addEventListener("mousedown", (event) => event.preventDefault());
+        results.addEventListener("click", (event) => {
+            const option = event.target.closest("[data-add]");
+            if (!option) return;
+            addToTrade(side, option.dataset.add);
+            input.value = "";
+            results.classList.add("d-none");
+            input.focus();
+        });
+        input.addEventListener("blur", () => window.setTimeout(() => results.classList.add("d-none"), 120));
+        $(`#trade-${side}`).addEventListener("click", (event) => {
+            const remove = event.target.closest("[data-remove]");
+            if (remove) removeFromTrade(remove.dataset.side, remove.dataset.remove);
+        });
+    });
+    $("#trade-clear").addEventListener("click", () => {
+        trade.give = [];
+        trade.get = [];
+        analyzeTrade();
+    });
+    // "Add to trade" buttons in the player detail window
+    document.querySelectorAll("[data-trade-add]").forEach((button) => {
+        button.addEventListener("click", () => {
+            if (!detailPlayer) return;
+            const side = button.dataset.tradeAdd;
+            const other = side === "give" ? "get" : "give";
+            trade[other] = trade[other].filter((id) => id !== detailPlayer.id);
+            if (!trade[side].includes(detailPlayer.id) && trade[side].length >= MAX_TRADE_PLAYERS) {
+                $("#detail-trade-note").textContent = `That side already has ${MAX_TRADE_PLAYERS} players.`;
+                return;
+            }
+            if (!trade[side].includes(detailPlayer.id)) trade[side].push(detailPlayer.id);
+            bootstrap.Modal.getOrCreateInstance($("#playerModal")).hide();
+            setView("trade");
+        });
+    });
 
     // ---- Player detail window -------------------------------------------------------
     let detailPlayer = null;
@@ -604,6 +869,10 @@
         if (!player) return;
         detailPlayer = player;
         renderDetail(player);
+        const onSide = trade.give.includes(id) ? "You give" : trade.get.includes(id) ? "You get" : "";
+        $("#detail-trade-note").textContent = onSide
+            ? `In your trade under "${onSide}"`
+            : "Add this player to the trade analyzer";
         bootstrap.Modal.getOrCreateInstance($("#playerModal")).show();
     }
 
@@ -749,9 +1018,9 @@
         if (detailPlayer && $("#playerModal").classList.contains("show")) drawWeekChart(detailPlayer);
     });
     // Click or press Enter on a player card or waiver row to open its details.
-    ["#player-grid", "#waiver-list"].forEach((selector) => {
+    ["#player-grid", "#waiver-list", "#trade-give", "#trade-get"].forEach((selector) => {
         $(selector).addEventListener("click", (event) => {
-            if (event.target.closest("[data-compare]")) return;
+            if (event.target.closest("[data-compare], [data-remove]")) return;
             const card = event.target.closest("[data-player]");
             if (card) openPlayer(card.dataset.player);
         });

@@ -87,6 +87,14 @@ public abstract class Player implements Comparable<Player> {
     }
 
     /**
+     * The rating of a player you could pick up off waivers at this position. Trade value only
+     * counts rating above this level. Positions that are easy to replace override it.
+     */
+    public double getReplacementRating() {
+        return 35.0;
+    }
+
+    /**
      * 0-100: how much this player's scoring jumps around from week to week.
      * With enough games it uses the real weekly swings (standard deviation relative to the
      * average); otherwise it falls back to the position's estimate.

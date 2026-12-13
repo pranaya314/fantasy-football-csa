@@ -40,4 +40,10 @@ public class Defense extends Player {
     public boolean isRookie() {
         return false;
     }
+
+    /** Defenses are easy to stream week to week, so only top units add trade value. */
+    @Override
+    public double getReplacementRating() {
+        return 65.0;
+    }
 }
