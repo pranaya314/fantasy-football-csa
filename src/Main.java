@@ -67,6 +67,8 @@ public class Main {
                 serveLineup(exchange);
             } else if (path.equals("/api/startsit")) {
                 serveStartSit(exchange);
+            } else if (path.equals("/api/advice")) {
+                serveAdvice(exchange);
             } else {
                 sendJson(exchange, 404, "{\"error\":\"Not found\"}");
             }
@@ -296,18 +298,21 @@ public class Main {
                 roster.add(player);
             }
         }
+        Matchups matchups = database.getMatchups();
         List<StartSitCall> calls = StartSitAdvisor.buildLineup(
-                roster, format, database.getPositionRanks(format));
+                roster, format, database.getPositionRanks(format), matchups);
+        Map<String, Integer> weekRanks = StartSitAdvisor.weeklyRanks(database.getPlayers(), format, matchups);
         StringBuilder json = new StringBuilder("{\"week\":").append(database.getCurrentWeek())
                 .append(",\"format\":\"").append(format.name())
-                .append("\",\"missing\":").append(ids.size() - roster.size())
+                .append("\",\"hasSchedule\":").append(matchups.hasSchedule())
+                .append(",\"missing\":").append(ids.size() - roster.size())
                 .append(",\"calls\":[");
-        appendCalls(json, calls, format);
+        appendCalls(json, calls, format, matchups, weekRanks);
         json.append("]}");
         sendJson(exchange, 200, json.toString());
     }
 
-    /** League-wide players to start (heating up) and sit (cooling off or banged up). */
+    /** League-wide players to start this week: sleepers first, then starters with great matchups. */
     private static void serveStartSit(HttpExchange exchange) throws IOException {
         if (!exchange.getRequestMethod().equals("GET")) {
             sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
@@ -315,21 +320,64 @@ public class Main {
         }
         Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
         ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
-        int limit = Math.min(12, parseLimit(query.getOrDefault("limit", "6")));
+        int limit = Math.min(40, parseLimit(query.getOrDefault("limit", "12")));
         List<Player> players = database.getPlayers();
-        Map<String, Integer> ranks = database.getPositionRanks(format);
+        Matchups matchups = database.getMatchups();
+        Map<String, Integer> seasonRanks = database.getPositionRanks(format);
+        Map<String, Integer> weekRanks = StartSitAdvisor.weeklyRanks(players, format, matchups);
         StringBuilder json = new StringBuilder("{\"week\":").append(database.getCurrentWeek())
                 .append(",\"format\":\"").append(format.name())
                 .append("\",\"source\":\"").append(escape(database.getSource()))
-                .append("\",\"starts\":[");
-        appendCalls(json, StartSitAdvisor.weeklyStarts(players, format, ranks, limit), format);
-        json.append("],\"sits\":[");
-        appendCalls(json, StartSitAdvisor.weeklySits(players, format, ranks, limit), format);
+                .append("\",\"hasSchedule\":").append(matchups.hasSchedule())
+                .append(",\"starts\":[");
+        appendCalls(json, StartSitAdvisor.weeklyStarts(players, format, seasonRanks, weekRanks, matchups, limit),
+                format, matchups, weekRanks);
         json.append("]}");
         sendJson(exchange, 200, json.toString());
     }
 
-    private static void appendCalls(StringBuilder json, List<StartSitCall> calls, ScoringFormat format) {
+    /** Should I start this player this week? */
+    private static void serveAdvice(HttpExchange exchange) throws IOException {
+        if (!exchange.getRequestMethod().equals("GET")) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+        ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
+        Player player = database.findPlayer(query.getOrDefault("id", ""));
+        if (player == null) {
+            sendJson(exchange, 404, "{\"error\":\"Player not found\"}");
+            return;
+        }
+        Matchups matchups = database.getMatchups();
+        Map<String, Integer> weekRanks = StartSitAdvisor.weeklyRanks(database.getPlayers(), format, matchups);
+        StartSitCall advice = StartSitAdvisor.advise(
+                player, format, database.getPositionRanks(format), weekRanks, matchups);
+        StringBuilder json = new StringBuilder("{\"week\":").append(database.getCurrentWeek())
+                .append(",\"format\":\"").append(format.name())
+                .append("\",\"hasSchedule\":").append(matchups.hasSchedule())
+                .append(",\"tier\":").append(StartSitAdvisor.starterTier(player.getPosition()))
+                .append(",\"baseProjection\":").append(number(StartSitAdvisor.baseProjection(player, format)))
+                .append(",\"matchupFactor\":").append(number(matchups.getMatchupFactor(player) * 100.0))
+                .append(",\"advice\":");
+        appendCalls(json, List.of(advice), format, matchups, weekRanks);
+        Matchups.Game game = matchups.getGame(player.getTeam());
+        json.append(",\"allowed\":");
+        if (game != null && matchups.hasDefenseData()) {
+            json.append("{\"perGame\":").append(number(matchups.getAllowedPerGame(game.getOpponent(), player.getPosition())))
+                    .append(",\"leagueAverage\":").append(number(matchups.getLeagueAverage(player.getPosition())))
+                    .append(",\"rank\":").append(matchups.getAllowedRank(game.getOpponent(), player.getPosition()))
+                    .append(",\"teams\":").append(matchups.getTeamCount()).append('}');
+        } else {
+            json.append("null");
+        }
+        json.append('}');
+        sendJson(exchange, 200, json.toString());
+    }
+
+    /** Each call with its player plus this week's game: opponent, day, matchup grade, and weekly rank. */
+    private static void appendCalls(StringBuilder json, List<StartSitCall> calls, ScoringFormat format,
+            Matchups matchups, Map<String, Integer> weekRanks) {
         for (int i = 0; i < calls.size(); i++) {
             StartSitCall call = calls.get(i);
             if (i > 0) {
@@ -338,13 +386,29 @@ public class Main {
             json.append("{\"slot\":\"").append(escape(call.getSlot()))
                     .append("\",\"call\":\"").append(escape(call.getCall()))
                     .append("\",\"projected\":").append(number(call.getProjected()))
-                    .append(",\"explanation\":\"").append(escape(call.getExplanation()))
-                    .append("\",\"player\":");
-            if (call.getPlayer() == null) {
-                json.append("null");
-            } else {
-                appendPlayer(json, call.getPlayer(), format);
+                    .append(",\"explanation\":\"").append(escape(call.getExplanation())).append('"');
+            Player player = call.getPlayer();
+            if (player == null) {
+                json.append(",\"player\":null}");
+                continue;
             }
+            String opponent = "";
+            String grade = "";
+            String day = "";
+            Matchups.Game game = matchups.getGame(player.getTeam());
+            if (matchups.isOnBye(player.getTeam())) {
+                opponent = "BYE";
+            } else if (game != null) {
+                opponent = (game.isHome() ? "vs " : "@ ") + game.getOpponent();
+                day = game.getDayLabel();
+                grade = matchups.hasDefenseData() ? matchups.getGrade(game.getOpponent(), player.getPosition()) : "";
+            }
+            json.append(",\"opponent\":\"").append(escape(opponent))
+                    .append("\",\"gameDay\":\"").append(escape(day))
+                    .append("\",\"matchupGrade\":\"").append(escape(grade))
+                    .append("\",\"weekRank\":").append(weekRanks.getOrDefault(player.getId(), 0))
+                    .append(",\"player\":");
+            appendPlayer(json, player, format);
             json.append('}');
         }
     }

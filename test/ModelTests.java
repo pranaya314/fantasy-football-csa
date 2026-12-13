@@ -19,7 +19,10 @@ public class ModelTests {
         testPositionRanks();
         testProjectionBlendsRecentForm();
         testLineupStartsBestHealthyPlayers();
-        testWeeklyStartAndSitCalls();
+        testMatchupsAndByes();
+        testStarsAreNeverBenchedForASlump();
+        testWeeklyStartsAreSleepersAndGreatMatchups();
+        testForgivingNameSearch();
         System.out.println("All Java model tests passed.");
     }
 
@@ -273,11 +276,13 @@ public class ModelTests {
 
     private static void testProjectionBlendsRecentForm() {
         Player player = formPlayer("hot", "WR", "", 10, 16);
-        require(Math.abs(StartSitAdvisor.projectPoints(player, ScoringFormat.HALF_PPR) - 13.6) < 1e-9,
-                "Projection should be 60% recent form (16) plus 40% season average (10).");
+        require(Math.abs(StartSitAdvisor.baseProjection(player, ScoringFormat.HALF_PPR) - 11.8) < 1e-9,
+                "Projection should be 70% season average (10) plus 30% recent form (16).");
+        require(StartSitAdvisor.projectPoints(player, ScoringFormat.HALF_PPR, Matchups.empty(14)) == 11.8,
+                "With no matchup data the projection isn't adjusted.");
         Player unproven = new WideReceiver("wr0", "New", "TST", "", 0, 0,
                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false);
-        require(StartSitAdvisor.projectPoints(unproven, ScoringFormat.HALF_PPR) == 0.0,
+        require(StartSitAdvisor.baseProjection(unproven, ScoringFormat.HALF_PPR) == 0.0,
                 "A player with no games projects for zero.");
     }
 
@@ -294,13 +299,13 @@ public class ModelTests {
         Player te = formPlayer("te1", "TE", "", 9, 8);
         Player kicker = formPlayer("k1", "K", "", 8, 9);
         List<StartSitCall> calls = StartSitAdvisor.buildLineup(
-                List.of(qb2, rbHurt, wrC, rbB, te, qb1, wrA, kicker, wrB, rbA), format, Map.of());
+                List.of(qb2, rbHurt, wrC, rbB, te, qb1, wrA, kicker, wrB, rbA), format, Map.of(), Matchups.empty(14));
         require(calls.size() == StartSitAdvisor.LINEUP_SLOTS.length + 2,
                 "Nine lineup slots plus two bench players.");
         require(calls.get(0).getPlayer() == qb1 && calls.get(0).getCall().equals("START"),
                 "The better quarterback should start.");
         require(calls.get(0).getExplanation().startsWith("Start "), "Starters should get a start explanation.");
-        // wrC projects 13.0 (heating up), ahead of rbB at 11.6, so wrC takes FLEX.
+        // After both RB and WR spots are filled, wrC is the best RB/WR/TE left, so he takes FLEX.
         StartSitCall flex = calls.get(6);
         require(flex.getSlot().equals("FLEX") && flex.getPlayer() == wrC,
                 "FLEX should go to the best remaining RB, WR, or TE.");
@@ -310,7 +315,7 @@ public class ModelTests {
         boolean backupBenched = false;
         for (StartSitCall call : calls) {
             if (call.getPlayer() == rbHurt) {
-                hurtBenched = call.getCall().equals("BENCH") && call.getExplanation().contains("Listed as Out");
+                hurtBenched = call.getCall().equals("BENCH") && call.getExplanation().contains("listed as Out");
             }
             if (call.getPlayer() == qb2) {
                 backupBenched = call.getCall().equals("BENCH") && call.getExplanation().contains("behind qb1");
@@ -320,23 +325,96 @@ public class ModelTests {
         require(backupBenched, "The backup quarterback should be benched behind the starter.");
     }
 
-    private static void testWeeklyStartAndSitCalls() {
+    /** Six defenses; EZY gives up the most to receivers (40 a game), HRD the fewest (20). */
+    private static Matchups sampleMatchups() {
+        String[] defenses = {"EZY", "AAB", "AAC", "AAD", "AAE", "HRD"};
+        double[] wrAllowed = {40, 35, 30, 30, 25, 20};
+        Map<String, double[]> totals = new java.util.HashMap<>();
+        Map<String, Integer> games = new java.util.HashMap<>();
+        for (int i = 0; i < defenses.length; i++) {
+            totals.put(defenses[i], new double[] {40, 50, wrAllowed[i] * 2, 20, 16, 14});
+            games.put(defenses[i], 2);
+        }
+        Map<String, Matchups.Game> thisWeek = Map.of(
+                "TST", new Matchups.Game("EZY", false, "2026-12-13", "pre_game"),
+                "EZY", new Matchups.Game("TST", true, "2026-12-13", "pre_game"),
+                "TUF", new Matchups.Game("HRD", true, "2026-12-14", "pre_game"),
+                "HRD", new Matchups.Game("TUF", false, "2026-12-14", "pre_game"));
+        return new Matchups(14, thisWeek, java.util.Set.of("TST", "EZY", "TUF", "HRD", "BYE"), totals, games);
+    }
+
+    private static void testMatchupsAndByes() {
+        Matchups matchups = sampleMatchups();
         ScoringFormat format = ScoringFormat.HALF_PPR;
-        Player risingWr = formPlayer("rising", "WR", "", 9, 15);
-        Player fadingWr = formPlayer("fading", "WR", "", 16, 10);
-        Player shakyRb = formPlayer("shaky", "RB", "Questionable", 15, 15);
-        Player outRb = formPlayer("out", "RB", "Out", 15, 8);
-        Player steadyWr = formPlayer("steady", "WR", "", 14, 14);
-        Map<String, Integer> ranks = Map.of("rising", 40, "fading", 6, "shaky", 10, "out", 4, "steady", 8);
-        List<Player> all = List.of(risingWr, fadingWr, shakyRb, outRb, steadyWr);
-        List<StartSitCall> starts = StartSitAdvisor.weeklyStarts(all, format, ranks, 6);
-        List<StartSitCall> sits = StartSitAdvisor.weeklySits(all, format, ranks, 6);
-        require(starts.size() == 1 && starts.get(0).getPlayer() == risingWr,
-                "A lower-ranked receiver who's heating up should be a start call.");
-        require(starts.get(0).getExplanation().contains("WR40"), "The start call should mention his rank.");
-        require(sits.size() == 2 && sits.get(0).getPlayer() == fadingWr && sits.get(1).getPlayer() == shakyRb,
-                "A cooling starter and a Questionable starter should be sit calls, coldest first.");
-        require(sits.get(1).getExplanation().contains("Questionable"), "The sit call should mention the injury.");
+        Player receiver = formPlayer("wr", "WR", "", 12, 12);
+        require(Math.abs(matchups.getLeagueAverage("WR") - 30.0) < 1e-9, "League average should be the column average.");
+        require(matchups.getAllowedRank("EZY", "WR") == 1 && matchups.getGrade("EZY", "WR").equals("great"),
+                "The defense that allows the most to receivers is a great matchup.");
+        require(matchups.getMatchupFactor(receiver) == 1.25,
+                "A 40-vs-30 matchup is +33%, which is capped at +25%.");
+        require(StartSitAdvisor.projectPoints(receiver, format, matchups) == 15.0,
+                "A 12-point projection should become 15 with a +25% matchup.");
+        Player onBye = new WideReceiver("bye", "Bye Guy", "BYE", "", 4, 10, 150, 150, 150, 0, 0, 80, 0, 5, 0,
+                45, 3, 0, 80, true);
+        require(matchups.isOnBye("BYE") && !StartSitAdvisor.canPlay(onBye, matchups),
+                "A team missing from this week's games is on bye.");
+        require(StartSitAdvisor.projectPoints(onBye, format, matchups) == 0.0, "A player on bye projects for zero.");
+        StartSitCall advice = StartSitAdvisor.advise(onBye, format, Map.of("bye", 1), Map.of(), matchups);
+        require(advice.getCall().equals("SIT") && advice.getExplanation().contains("on bye"),
+                "Even a WR1 should sit when his team is on bye.");
+        require(StartSitAdvisor.advise(receiver, format, Map.of(), Map.of("wr", 5), matchups)
+                        .getExplanation().contains("EZY allows 40.0 fantasy points per game to WRs"),
+                "The advice should explain the matchup.");
+        require(!Matchups.empty(14).isOnBye("TST"), "Without a schedule nobody is marked as on bye.");
+    }
+
+    private static void testStarsAreNeverBenchedForASlump() {
+        Matchups matchups = sampleMatchups();
+        ScoringFormat format = ScoringFormat.HALF_PPR;
+        // A WR3 on the season (20 a game) who's averaged 12 lately, facing the toughest defense.
+        Player star = new WideReceiver("star", "Star Receiver", "TUF", "", 5, 10, 200, 200, 200, 0, 0, 100,
+                0, 8, 0, 36, 3, 0, 100, true);
+        Map<String, Integer> seasonRanks = Map.of("star", 3);
+        Map<String, Integer> weekRanks = Map.of("star", 35);
+        String call = StartSitAdvisor.verdict(star, seasonRanks, weekRanks, matchups);
+        require(call.equals("START"), "A top-15 receiver shouldn't be told to sit because of a slump, got " + call);
+        String text = StartSitAdvisor.advise(star, format, seasonRanks, weekRanks, matchups).getExplanation();
+        require(text.contains("short slump") && text.contains("tough"),
+                "The explanation should say the slump doesn't outweigh the season and mention the tough matchup.");
+        Player hurt = new WideReceiver("hurt", "Hurt Star", "TUF", "Out", 5, 10, 200, 200, 200, 0, 0, 100,
+                0, 8, 0, 60, 3, 0, 100, true);
+        require(StartSitAdvisor.verdict(hurt, Map.of("hurt", 1), Map.of(), matchups).equals("SIT"),
+                "A star who's ruled out should still sit.");
+    }
+
+    private static void testWeeklyStartsAreSleepersAndGreatMatchups() {
+        Matchups matchups = sampleMatchups();
+        ScoringFormat format = ScoringFormat.HALF_PPR;
+        Player sleeper = formPlayer("sleeper", "WR", "", 9, 14);
+        Player starterEasy = formPlayer("starter", "WR", "", 16, 16);
+        Player nobody = formPlayer("nobody", "WR", "", 5, 5);
+        Map<String, Integer> seasonRanks = Map.of("sleeper", 40, "starter", 6, "nobody", 80);
+        Map<String, Integer> weekRanks = Map.of("sleeper", 20, "starter", 4, "nobody", 70);
+        List<StartSitCall> starts = StartSitAdvisor.weeklyStarts(
+                List.of(nobody, starterEasy, sleeper), format, seasonRanks, weekRanks, matchups, 10);
+        require(starts.size() == 2, "Only the sleeper and the starter with a great matchup should be listed.");
+        require(starts.get(0).getPlayer() == sleeper && starts.get(0).getCall().equals("SLEEPER"),
+                "Sleepers come first.");
+        require(starts.get(1).getPlayer() == starterEasy && starts.get(1).getCall().equals("GREAT MATCHUP"),
+                "A starter facing the most generous defense is a great-matchup start.");
+        for (StartSitCall call : starts) {
+            require(!call.getCall().equals("SIT"), "The weekly list only has starts.");
+        }
+    }
+
+    private static void testForgivingNameSearch() {
+        require(NameSearch.score("Jaxon Smith-Njigba", "SEA", "jsn") == 3, "Initials should find JSN.");
+        require(NameSearch.score("Ja'Marr Chase", "CIN", "jamarr chase") == 4, "Punctuation shouldn't matter.");
+        require(NameSearch.score("Ja'Marr Chase", "CIN", "jammar chase") == 1, "A small typo should still match.");
+        require(NameSearch.score("Joe Burrow", "CIN", "burrow") == 4, "A last name should match.");
+        require(NameSearch.score("Joe Burrow", "CIN", "cin") == 4, "A team abbreviation should match.");
+        require(NameSearch.score("Joe Burrow", "CIN", "zzzz") == 0, "Unrelated text shouldn't match.");
+        require(NameSearch.editDistance("jammar", "jamarr") == 2, "Edit distance counts letter changes.");
     }
 
     private static void require(boolean condition, String message) {

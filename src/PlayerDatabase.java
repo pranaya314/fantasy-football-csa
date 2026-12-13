@@ -11,15 +11,20 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public final class PlayerDatabase {
     // SLEEPER_API_URL can point the app at a local mock server for testing.
     private static final String SLEEPER_API =
             System.getenv().getOrDefault("SLEEPER_API_URL", "https://api.sleeper.app/v1");
+    // The NFL schedule lives on a different Sleeper host; SLEEPER_SCHEDULE_URL can point at a mock.
+    private static final String SCHEDULE_API = System.getenv().getOrDefault(
+            "SLEEPER_SCHEDULE_URL", "https://api.sleeper.com/schedule/nfl/regular");
     public static final int TRENDING_LOOKBACK_HOURS = 24;
     private static final int TRENDING_LIMIT = 50;
     private static final int REGULAR_SEASON_WEEKS = 18;
@@ -35,6 +40,7 @@ public final class PlayerDatabase {
     private volatile boolean loading = true;
     /** positionRanks.get(format).get(playerId) = 1 for the best player at that position. */
     private volatile Map<ScoringFormat, Map<String, Integer>> positionRanks = new EnumMap<>(ScoringFormat.class);
+    private volatile Matchups matchups = Matchups.empty(1);
 
     public PlayerDatabase() {
         players = createSamplePlayers();
@@ -47,6 +53,7 @@ public final class PlayerDatabase {
         ArrayList<Player> loadedPlayers = new ArrayList<>();
         ArrayList<WaiverTarget> loadedTargets = new ArrayList<>();
         boolean loadedTrending = false;
+        Matchups loadedMatchups = null;
         String loadedSeason = resolveSeason();
         int week = 1;
         String loadedSource = "Sleeper";
@@ -62,8 +69,11 @@ public final class PlayerDatabase {
                     SLEEPER_API + "/stats/nfl/regular/" + loadedSeason));
             int lastCompletedWeek = Math.min(REGULAR_SEASON_WEEKS, week - 1);
             Map<String, WeeklyLog> weeklyLogs = new HashMap<>();
-            Map<String, Map<String, Object>> recentStats =
-                    loadWeeklyStats(loadedSeason, lastCompletedWeek, weeklyLogs);
+            Map<String, double[]> allowedTotals = new HashMap<>();
+            Map<String, Integer> allowedGames = new HashMap<>();
+            Map<String, Map<String, Object>> recentStats = loadWeeklyStats(
+                    loadedSeason, lastCompletedWeek, weeklyLogs, allowedTotals, allowedGames);
+            loadedMatchups = loadMatchups(loadedSeason, week, allowedTotals, allowedGames);
             String playerPayload = fetchJsonText(SLEEPER_API + "/players/nfl");
             loadedPlayers.addAll(buildPlayers(playerPayload, seasonStats, recentStats));
             for (Player player : loadedPlayers) {
@@ -94,6 +104,7 @@ public final class PlayerDatabase {
 
         Collections.sort(loadedPlayers);
         positionRanks = rankByPosition(loadedPlayers);
+        matchups = loadedMatchups != null ? loadedMatchups : Matchups.empty(week);
         players = loadedPlayers;
         waiverTargets = loadedTargets;
         trendingAvailable = loadedTrending;
@@ -107,19 +118,23 @@ public final class PlayerDatabase {
     public List<Player> getPlayers(String position, String search, ScoringFormat format, int limit) {
         ArrayList<Player> matches = new ArrayList<>();
         String normalizedPosition = position == null ? "ALL" : position.toUpperCase(Locale.ROOT);
-        String normalizedSearch = search == null ? "" : search.toLowerCase(Locale.ROOT);
+        String query = search == null ? "" : search.trim();
+        Map<String, Integer> matchScores = new HashMap<>();
         for (Player player : players) {
             boolean positionMatch = normalizedPosition.equals("ALL")
                     || normalizedPosition.equals(player.getPosition());
-            boolean searchMatch = normalizedSearch.isEmpty()
-                    || player.getName().toLowerCase(Locale.ROOT).contains(normalizedSearch)
-                    || player.getTeam().toLowerCase(Locale.ROOT).contains(normalizedSearch);
-            if (positionMatch && searchMatch) {
+            if (!positionMatch) {
+                continue;
+            }
+            int score = query.isEmpty() ? 1 : NameSearch.score(player.getName(), player.getTeam(), query);
+            if (score > 0) {
                 matches.add(player);
+                matchScores.put(player.getId(), score);
             }
         }
-        matches.sort(Comparator.comparingDouble(
-                (Player player) -> player.getRating(format)).reversed());
+        // Closer name matches first (exact before typo), then higher ratings.
+        matches.sort(Comparator.comparingInt((Player player) -> matchScores.get(player.getId()))
+                .thenComparingDouble(player -> player.getRating(format)).reversed());
         if (limit > 0 && matches.size() > limit) {
             return new ArrayList<>(matches.subList(0, limit));
         }
@@ -138,6 +153,44 @@ public final class PlayerDatabase {
             }
         }
         return null;
+    }
+
+    public Matchups getMatchups() {
+        return matchups;
+    }
+
+    /**
+     * Downloads the season schedule and builds this week's matchups. If the schedule can't be
+     * loaded, matchups still work from the defense numbers, just without opponents or byes.
+     */
+    private static Matchups loadMatchups(String season, int week,
+            Map<String, double[]> allowedTotals, Map<String, Integer> allowedGames) {
+        Map<String, Matchups.Game> games = new HashMap<>();
+        Set<String> scheduledTeams = new HashSet<>();
+        try {
+            Object schedule = fetchJson(SCHEDULE_API + "/" + season);
+            if (schedule instanceof List<?> entries) {
+                for (Object entry : entries) {
+                    Map<String, Object> game = object(entry);
+                    String home = text(game.get("home"), "");
+                    String away = text(game.get("away"), "");
+                    if (home.isEmpty() || away.isEmpty()) {
+                        continue;
+                    }
+                    scheduledTeams.add(home);
+                    scheduledTeams.add(away);
+                    if ((int) number(game.get("week"), 0.0) == week) {
+                        String date = text(game.get("date"), "");
+                        String status = text(game.get("status"), "");
+                        games.put(home, new Matchups.Game(away, true, date, status));
+                        games.put(away, new Matchups.Game(home, false, date, status));
+                    }
+                }
+            }
+        } catch (Exception exception) {
+            System.err.println("NFL schedule unavailable: " + exception.getMessage());
+        }
+        return new Matchups(week, games, scheduledTeams, allowedTotals, allowedGames);
     }
 
     /** 1 = best at the player's position in this scoring format; 0 = unranked (no games yet). */
@@ -247,7 +300,8 @@ public final class PlayerDatabase {
      * three weeks are also added up for the "recent" numbers. Returns those recent totals.
      */
     private static Map<String, Map<String, Object>> loadWeeklyStats(
-            String season, int lastCompletedWeek, Map<String, WeeklyLog> weeklyLogs) {
+            String season, int lastCompletedWeek, Map<String, WeeklyLog> weeklyLogs,
+            Map<String, double[]> allowedTotals, Map<String, Integer> allowedGames) {
         Map<String, Map<String, Object>> recentTotals = new LinkedHashMap<>();
         int firstRecentWeek = Math.max(1, lastCompletedWeek - RECENT_WEEKS + 1);
         for (int week = 1; week <= lastCompletedWeek; week++) {
@@ -263,6 +317,15 @@ public final class PlayerDatabase {
             // Read one player at a time so the whole week never sits in memory as a map.
             JsonParser.forEachObjectEntry(weekPayload, (playerId, value) -> {
                 Map<String, Object> weekly = object(value);
+                // Team defenses (keyed "BUF") list the fantasy points they gave up to each position.
+                if (weekly.containsKey("fan_pts_allow_wr")) {
+                    double[] totals = allowedTotals.computeIfAbsent(
+                            playerId, team -> new double[Matchups.POSITIONS.length]);
+                    for (int i = 0; i < Matchups.ALLOWED_KEYS.length; i++) {
+                        totals[i] += number(weekly.get(Matchups.ALLOWED_KEYS[i]), 0.0);
+                    }
+                    allowedGames.merge(playerId, 1, Integer::sum);
+                }
                 boolean played = number(weekly.get("gms_active"), 0.0) >= 1.0
                         || number(weekly.get("gp"), 0.0) >= 1.0
                         || weekly.containsKey("pts_std");

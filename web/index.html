@@ -178,6 +178,18 @@
         .lineup-score small { color:#c2cddd; font-size:.66rem; }
         .lineup-note { grid-area:note; margin:0; color:#d7dfea; font-size:.8rem; line-height:1.5; }
         .lineup-list { display:grid; gap:.55rem; }
+        .calls-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:.65rem; }
+        @media (max-width: 991px) { .calls-grid { grid-template-columns:1fr; } }
+        .advice-box { border-color:rgba(209,37,143,.45); }
+        .advice-card { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:1rem; align-items:center; background:linear-gradient(155deg, var(--card-hi), var(--card)); border:1px solid var(--line); border-radius:16px; padding:1rem 1.1rem; }
+        .advice-verdict { font-size:1.6rem; font-weight:900; letter-spacing:-.02em; line-height:1; color:#fff; }
+        .advice-numbers { text-align:right; }
+        .advice-numbers b { display:block; font-size:2rem; line-height:1; color:#fff; font-variant-numeric:tabular-nums; }
+        .advice-numbers small { color:#e6d9e2; font-size:.7rem; }
+        .advice-text { grid-column:1 / -1; margin:0; color:#eef2f8; font-size:.88rem; line-height:1.6; }
+        .advice-facts { display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.45rem; }
+        .fact-chip { display:inline-flex; align-items:center; gap:.3rem; padding:.18rem .5rem; border-radius:6px; background:rgba(5,9,16,.45); color:#fff; font-size:.72rem; font-weight:700; }
+        @media (max-width: 575px) { .advice-card { grid-template-columns:auto minmax(0,1fr); } .advice-numbers { grid-column:1 / -1; text-align:left; } }
         @media (max-width: 767px) {
             .detail-tiles { grid-template-columns:repeat(2, minmax(0, 1fr)); }
         }
@@ -264,12 +276,39 @@
         <div class="section-head flex-wrap">
             <div>
                 <div class="eyebrow mb-1">Start / Sit</div>
-                <h2>Who to start and bench in week <span id="startsit-week">—</span></h2>
-                <div class="waiver-legend mt-1">Based on recent form, workload, week-to-week consistency, and injury reports. It doesn't know about opponents or bye weeks, so check those before you lock your lineup.</div>
+                <h2>Week <span id="startsit-week">—</span> start / sit</h2>
+                <div class="waiver-legend mt-1">Projections start from 70% season average and 30% the last three weeks, so one bad game can't sink a player. Then they're adjusted up to 25% for how many fantasy points this week's opponent gives up to that position. Byes and injury reports count too.</div>
             </div>
         </div>
 
-        <div class="trade-side mb-3">
+        <div class="trade-side mb-3 advice-box">
+            <h3 class="trade-side-title mb-2"><i class="bi bi-search me-2"></i>Should I start him this week?</h3>
+            <div class="trade-search mb-0">
+                <input class="form-control form-control-lg" id="advice-search" type="search" placeholder="Type a player's name, like Ja'Marr Chase or JSN…" autocomplete="off" aria-label="Search for a player to get start or sit advice">
+                <div class="list-group trade-results d-none" id="advice-results"></div>
+            </div>
+            <div id="advice-result" class="mt-3"></div>
+        </div>
+
+        <div class="section-head mt-4 flex-wrap">
+            <div>
+                <div class="eyebrow mb-1">League-wide</div>
+                <h2>Start these this week</h2>
+                <div class="waiver-legend mt-1">Sleepers are ranked below starter level on the season but project as starters this week. Great matchups are starters facing one of the most generous defenses at their position.</div>
+            </div>
+            <div class="d-flex flex-wrap gap-2" id="calls-filters">
+                <button class="filter-btn active" data-calls-pos="ALL">All</button>
+                <button class="filter-btn" data-calls-pos="QB">QB</button>
+                <button class="filter-btn" data-calls-pos="RB">RB</button>
+                <button class="filter-btn" data-calls-pos="WR">WR</button>
+                <button class="filter-btn" data-calls-pos="TE">TE</button>
+                <button class="filter-btn" data-calls-pos="K">K</button>
+                <button class="filter-btn" data-calls-pos="DEF">DEF</button>
+            </div>
+        </div>
+        <div id="calls-start" class="calls-grid"></div>
+
+        <div class="trade-side mt-4">
             <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-2">
                 <h3 class="trade-side-title">Your lineup</h3>
                 <div class="d-flex align-items-center gap-2">
@@ -283,19 +322,7 @@
             </div>
             <div id="roster-chips" class="d-flex flex-wrap gap-2 mb-2"></div>
             <div id="lineup-result"></div>
-            <p class="footer-note mt-2 mb-0">Your roster is saved in this browser. Lineup: QB, 2 RB, 2 WR, TE, FLEX (RB/WR/TE), K, DEF. The weekly outlook is 60% the last three weeks and 40% the season average.</p>
-        </div>
-
-        <div class="section-head mt-4">
-            <div>
-                <div class="eyebrow mb-1">League-wide calls</div>
-                <h2>This week's starts and sits</h2>
-                <div class="waiver-legend mt-1">Starts are players ranked below starter level who are heating up. Sits are starter-level players who have cooled off or are listed as Questionable or Doubtful.</div>
-            </div>
-        </div>
-        <div class="row g-3">
-            <div class="col-lg-6"><h3 class="trade-side-title mb-2"><span class="verdict verdict-start me-2">START</span>Heating up</h3><div id="calls-start" class="waiver-list"></div></div>
-            <div class="col-lg-6"><h3 class="trade-side-title mb-2"><span class="verdict verdict-loss me-2">SIT</span>Cooling off or banged up</h3><div id="calls-sit" class="waiver-list"></div></div>
+            <p class="footer-note mt-2 mb-0">Your roster is saved in this browser. Lineup: QB, 2 RB, 2 WR, TE, FLEX (RB/WR/TE), K, DEF, filled with the best projections this week.</p>
         </div>
     </section>
 
@@ -459,6 +486,7 @@
                     <button class="btn btn-sm btn-outline-light" data-trade-add="give"><i class="bi bi-box-arrow-up-right me-1"></i>You give</button>
                     <button class="btn btn-sm btn-outline-light" data-trade-add="get"><i class="bi bi-box-arrow-in-down-left me-1"></i>You get</button>
                     <button class="btn btn-sm btn-outline-light" id="detail-roster-add"><i class="bi bi-person-plus me-1"></i>My roster</button>
+                    <button class="btn btn-sm btn-success" id="detail-advice"><i class="bi bi-clipboard-check me-1"></i>Start or sit?</button>
                 </div>
             </div>
         </div>
@@ -765,6 +793,7 @@
         renderRosterChips();
         refreshLineup();
         refreshWeeklyCalls();
+        if (adviceId) showAdvice(adviceId);
     }
 
     function saveRoster() {
@@ -810,7 +839,8 @@
                 return `<div class="lineup-row ${bench ? "bench" : ""}" data-player="${esc(player.id)}" tabindex="0" role="button" aria-label="Open stats for ${esc(player.name)}">
                     <div class="lineup-slot">${bench ? "BN" : esc(call.slot)}</div>
                     <div class="lineup-player player-info">${playerAvatar(player, "sm")}
-                        <div><div class="chip-name">${esc(player.name)}</div><div class="player-meta">${esc(player.position)} · ${esc(player.team)}${rankChip(player)}${injury}</div></div>
+                        <div><div class="chip-name">${esc(player.name)}</div><div class="player-meta">${esc(player.position)} · ${esc(player.team)}${rankChip(player)}${injury}</div>
+                            <div class="advice-facts">${matchupChips(call)}</div></div>
                     </div>
                     <div class="lineup-score"><b>${ratingText(call.projected)}</b><small>projected</small>
                         <div class="mt-1"><span class="verdict ${bench ? "verdict-bench" : "verdict-start"}">${esc(call.call)}</span></div></div>
@@ -831,38 +861,163 @@
         }
     }
 
+    const gradeClass = (grade) => ({
+        "great": "verdict-start", "good": "verdict-steady", "average": "verdict-bench",
+        "tough": "verdict-risk", "very tough": "verdict-loss"
+    })[grade] || "verdict-bench";
+    /** "@ PIT · Sun, Dec 13" plus a colored matchup grade, or BYE. */
+    function matchupChips(call) {
+        if (call.opponent === "BYE") return '<span class="fact-chip"><i class="bi bi-moon"></i>BYE</span>';
+        if (!call.opponent) return "";
+        const grade = call.matchupGrade ? ` <span class="verdict ${gradeClass(call.matchupGrade)}">${esc(call.matchupGrade.toUpperCase())} MATCHUP</span>` : "";
+        return `<span class="fact-chip"><i class="bi bi-calendar-event"></i>${esc(call.opponent)}${call.gameDay ? ` · ${esc(call.gameDay)}` : ""}</span>${grade}`;
+    }
+    let weeklyStarts = [];
+    let callsPosition = "ALL";
+
     async function refreshWeeklyCalls() {
         try {
-            const response = await fetch(`/api/startsit?${new URLSearchParams({ format: $("#format").value, limit: "6" })}`);
+            const response = await fetch(`/api/startsit?${new URLSearchParams({ format: $("#format").value, limit: "40" })}`);
             const data = await response.json();
-            if (!response.ok) throw new Error(data.error || `Start/sit calls returned HTTP ${response.status}`);
+            if (!response.ok) throw new Error(data.error || `Start list returned HTTP ${response.status}`);
             $("#startsit-week").textContent = data.week;
-            indexPlayers([...data.starts, ...data.sits].map((call) => call.player));
-            const card = (call) => {
-                const player = call.player;
-                const injury = player.injuryStatus ? `<span class="badge text-bg-warning ms-1">${esc(player.injuryStatus)}</span>` : "";
-                return `<article class="lineup-row" data-player="${esc(player.id)}" tabindex="0" role="button" aria-label="Open stats for ${esc(player.name)}">
-                    <div class="lineup-slot">${esc(player.position)}</div>
-                    <div class="lineup-player player-info">${playerAvatar(player, "sm")}
-                        <div><div class="chip-name">${esc(player.name)}</div><div class="player-meta">${esc(player.team)}${rankChip(player)}${injury}</div></div>
-                    </div>
-                    <div class="lineup-score"><b>${ratingText(call.projected)}</b><small>projected</small></div>
-                    <p class="lineup-note">${esc(call.explanation)}</p>
-                </article>`;
-            };
-            const empty = (text) => `<div class="trade-empty">${text}</div>`;
-            const waiting = data.source !== "Sleeper" ? "League-wide calls appear once live Sleeper data has loaded." : null;
-            $("#calls-start").innerHTML = data.starts.length ? data.starts.map(card).join("")
-                : empty(waiting || "No lower-ranked players are heating up enough to call a start this week.");
-            $("#calls-sit").innerHTML = data.sits.length ? data.sits.map(card).join("")
-                : empty(waiting || "No starter-level players have cooled off enough to call a sit this week.");
-            loadHeadshots($("#calls-start"));
-            loadHeadshots($("#calls-sit"));
+            indexPlayers(data.starts.map((call) => call.player));
+            weeklyStarts = data.starts;
+            weeklyStarts.waiting = data.source !== "Sleeper";
+            renderWeeklyCalls();
         } catch (error) {
             $("#calls-start").innerHTML = `<div class="alert alert-danger mb-0">${esc(error.message)}</div>`;
-            $("#calls-sit").innerHTML = "";
         }
     }
+
+    function renderWeeklyCalls() {
+        const shown = weeklyStarts.filter((call) => callsPosition === "ALL" || call.player.position === callsPosition).slice(0, 10);
+        if (!shown.length) {
+            $("#calls-start").innerHTML = `<div class="trade-empty">${weeklyStarts.waiting
+                ? "This week's starts appear once live Sleeper data has loaded."
+                : "No sleepers or standout matchups at this position this week."}</div>`;
+            return;
+        }
+        $("#calls-start").innerHTML = shown.map((call) => {
+            const player = call.player;
+            const injury = player.injuryStatus ? `<span class="badge text-bg-warning ms-1">${esc(player.injuryStatus)}</span>` : "";
+            // Great-matchup picks already show the matchup grade, so only sleepers get an extra label.
+            const kind = call.call === "SLEEPER" ? '<span class="verdict verdict-breakout">SLEEPER</span>' : "";
+            return `<article class="lineup-row" data-player="${esc(player.id)}" tabindex="0" role="button" aria-label="Open stats for ${esc(player.name)}">
+                <div class="lineup-slot">${esc(player.position)}</div>
+                <div class="lineup-player player-info">${playerAvatar(player, "sm")}
+                    <div><div class="chip-name">${esc(player.name)}</div><div class="player-meta">${esc(player.team)}${rankChip(player)}${injury}</div>
+                        <div class="advice-facts">${kind}${matchupChips(call)}</div></div>
+                </div>
+                <div class="lineup-score"><b>${ratingText(call.projected)}</b><small>projected</small></div>
+                <p class="lineup-note">${esc(call.explanation)}</p>
+            </article>`;
+        }).join("");
+        loadHeadshots($("#calls-start"));
+    }
+    $("#calls-filters").addEventListener("click", (event) => {
+        const button = event.target.closest("[data-calls-pos]");
+        if (!button) return;
+        callsPosition = button.dataset.callsPos;
+        document.querySelectorAll("[data-calls-pos]").forEach((item) => item.classList.toggle("active", item === button));
+        renderWeeklyCalls();
+    });
+
+    // ---- "Should I start him?" ------------------------------------------------------
+    let adviceId = store.get("rookieRater.adviceId", "");
+    const adviceClass = (call) => ({ "MUST START": "verdict-start", "START": "verdict-start", "BORDERLINE": "verdict-locked", "SIT": "verdict-loss" })[call] || "verdict-bench";
+
+    async function showAdvice(id) {
+        adviceId = id;
+        store.set("rookieRater.adviceId", id);
+        if (!id) return;
+        $("#advice-result").innerHTML = '<div class="loading" style="min-height:90px"><div class="spinner-border spinner-border-sm text-success"></div></div>';
+        try {
+            const response = await fetch(`/api/advice?${new URLSearchParams({ id, format: $("#format").value })}`);
+            const data = await response.json();
+            if (adviceId !== id) return;
+            if (!response.ok) throw new Error(data.error || `Advice returned HTTP ${response.status}`);
+            const call = data.advice;
+            const player = call.player;
+            indexPlayers([player]);
+            $("#startsit-week").textContent = data.week;
+            const injury = player.injuryStatus ? `<span class="badge text-bg-warning ms-1">${esc(player.injuryStatus)}</span>` : "";
+            const weekRank = call.weekRank ? `<span class="fact-chip">${esc(player.position)}${call.weekRank} this week</span>` : "";
+            $("#advice-result").innerHTML = `<div class="advice-card">
+                ${playerAvatar(player, "lg")}
+                <div>
+                    <span class="verdict ${adviceClass(call.call)}">WEEK ${data.week}</span>
+                    <div class="advice-verdict mt-1">${esc(call.call)}</div>
+                    <div class="player-meta mt-1"><b class="text-white">${esc(player.name)}</b> · ${esc(player.position)} · ${esc(player.team)}${rankChip(player)}${injury}</div>
+                    <div class="advice-facts">${matchupChips(call)}${weekRank}</div>
+                </div>
+                <div class="advice-numbers"><b>${ratingText(call.projected)}</b><small>projected points</small></div>
+                <p class="advice-text">${esc(call.explanation)}</p>
+                <div class="d-flex flex-wrap gap-2" style="grid-column:1 / -1">
+                    <button class="btn btn-sm btn-outline-light" data-open-player="${esc(player.id)}"><i class="bi bi-bar-chart me-1"></i>Weekly chart and stats</button>
+                    <button class="btn btn-sm btn-outline-light" data-advice-roster="${esc(player.id)}" ${roster.includes(player.id) || roster.length >= MAX_ROSTER ? "disabled" : ""}><i class="bi bi-person-plus me-1"></i>${roster.includes(player.id) ? "On your roster" : "Add to my roster"}</button>
+                </div>
+            </div>`;
+            loadHeadshots($("#advice-result"));
+        } catch (error) {
+            if (adviceId === id) $("#advice-result").innerHTML = `<div class="alert alert-danger mb-0">${esc(error.message)}</div>`;
+        }
+    }
+
+    (() => {
+        const input = $("#advice-search"), results = $("#advice-results");
+        let timer;
+        const search = async () => {
+            const text = input.value.trim();
+            if (text.length < 2) { results.classList.add("d-none"); return; }
+            try {
+                const response = await fetch(`/api/players?${new URLSearchParams({ q: text, limit: "8", format: $("#format").value })}`);
+                const data = await response.json();
+                if (input.value.trim() !== text) return;
+                indexPlayers(data.players || []);
+                const options = data.players || [];
+                results.innerHTML = options.length
+                    ? options.map((player) => `<button type="button" class="list-group-item list-group-item-action trade-option" data-add="${esc(player.id)}">
+                        ${playerAvatar(player, "sm")}<span><b>${esc(player.name)}</b> <span class="muted">${esc(player.position)} · ${esc(player.team)}</span>${rankChip(player)}</span>
+                        <span class="rating-small">${ratingText(player.rating)}</span></button>`).join("")
+                    : '<div class="list-group-item trade-option muted">No players found. Check the spelling or try a last name.</div>';
+                results.classList.remove("d-none");
+                loadHeadshots(results);
+            } catch (error) {
+                results.innerHTML = `<div class="list-group-item trade-option text-danger">${esc(error.message)}</div>`;
+                results.classList.remove("d-none");
+            }
+        };
+        input.addEventListener("input", () => { window.clearTimeout(timer); timer = window.setTimeout(search, 200); });
+        input.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                const first = results.querySelector("[data-add]");
+                if (first) { event.preventDefault(); first.click(); }
+            } else if (event.key === "Escape") {
+                results.classList.add("d-none");
+            }
+        });
+        results.addEventListener("mousedown", (event) => event.preventDefault());
+        results.addEventListener("click", (event) => {
+            const option = event.target.closest("[data-add]");
+            if (!option) return;
+            input.value = "";
+            results.classList.add("d-none");
+            showAdvice(option.dataset.add);
+        });
+        input.addEventListener("blur", () => window.setTimeout(() => results.classList.add("d-none"), 120));
+        $("#advice-result").addEventListener("click", (event) => {
+            const open = event.target.closest("[data-open-player]");
+            if (open) openPlayer(open.dataset.openPlayer);
+            const add = event.target.closest("[data-advice-roster]");
+            if (add && !roster.includes(add.dataset.adviceRoster) && roster.length < MAX_ROSTER) {
+                roster.push(add.dataset.adviceRoster);
+                saveRoster();
+                add.disabled = true;
+                add.innerHTML = '<i class="bi bi-person-check me-1"></i>On your roster';
+            }
+        });
+    })();
 
     (() => {
         const input = $("#roster-search"), results = $("#roster-results");
@@ -1078,6 +1233,14 @@
         trade.get = [];
         analyzeTrade();
     });
+    $("#detail-advice").addEventListener("click", () => {
+        if (!detailPlayer) return;
+        const id = detailPlayer.id;
+        bootstrap.Modal.getOrCreateInstance($("#playerModal")).hide();
+        adviceId = id;
+        setView("startsit");
+        $("#startsit-view").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
     $("#detail-roster-add").addEventListener("click", () => {
         if (!detailPlayer || roster.includes(detailPlayer.id) || roster.length >= MAX_ROSTER) return;
         roster.push(detailPlayer.id);
@@ -1264,7 +1427,7 @@
         if (detailPlayer && $("#playerModal").classList.contains("show")) drawWeekChart(detailPlayer);
     });
     // Click or press Enter on a player card or waiver row to open its details.
-    ["#player-grid", "#waiver-list", "#trade-give", "#trade-get", "#lineup-result", "#calls-start", "#calls-sit"].forEach((selector) => {
+    ["#player-grid", "#waiver-list", "#trade-give", "#trade-get", "#lineup-result", "#calls-start"].forEach((selector) => {
         $(selector).addEventListener("click", (event) => {
             if (event.target.closest("[data-compare], [data-remove]")) return;
             const card = event.target.closest("[data-player]");
