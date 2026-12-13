@@ -52,6 +52,8 @@ public class Main {
                 servePlayer(exchange, path.substring("/api/players/".length()));
             } else if (path.equals("/api/compare")) {
                 serveComparison(exchange);
+            } else if (path.equals("/api/waivers")) {
+                serveWaivers(exchange);
             } else {
                 sendJson(exchange, 404, "{\"error\":\"Not found\"}");
             }
@@ -157,6 +159,36 @@ public class Main {
         appendPlayer(json, first, format);
         json.append(',');
         appendPlayer(json, second, format);
+        json.append("]}");
+        sendJson(exchange, 200, json.toString());
+    }
+
+    private static void serveWaivers(HttpExchange exchange) throws IOException {
+        if (!exchange.getRequestMethod().equals("GET")) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+        ScoringFormat format = parseFormat(query.getOrDefault("format", "HALF_PPR"));
+        List<WaiverTarget> targets = database.getWaiverTargets();
+        StringBuilder json = new StringBuilder("{\"available\":")
+                .append(database.isTrendingAvailable())
+                .append(",\"loading\":").append(database.isLoading())
+                .append(",\"lookbackHours\":").append(PlayerDatabase.TRENDING_LOOKBACK_HOURS)
+                .append(",\"format\":\"").append(format.name())
+                .append("\",\"count\":").append(targets.size()).append(",\"targets\":[");
+        for (int i = 0; i < targets.size(); i++) {
+            WaiverTarget target = targets.get(i);
+            if (i > 0) {
+                json.append(',');
+            }
+            json.append("{\"adds\":").append(target.getAdds())
+                    .append(",\"pickupVerdict\":\"").append(escape(target.getPickupVerdict(format)))
+                    .append("\",\"pickupNote\":\"").append(escape(target.getPickupNote(format)))
+                    .append("\",\"player\":");
+            appendPlayer(json, target.getPlayer(), format);
+            json.append('}');
+        }
         json.append("]}");
         sendJson(exchange, 200, json.toString());
     }

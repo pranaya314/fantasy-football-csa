@@ -25,6 +25,9 @@ or Gradle are used.
 - `GET /api/players?pos=ALL&format=PPR`
 - `GET /api/players/{sleeper-player-id}?format=HALF_PPR`
 - `GET /api/compare?a={player-id}&b={player-id}&format=STANDARD`
+- `GET /api/waivers?format=HALF_PPR`: Sleeper's most-added players from the last 24 hours,
+  each with an add count, a pickup verdict (`PRIORITY ADD`, `SOLID PICKUP`, or `HYPE CHECK`),
+  and a short note
 
 Scoring formats: `STANDARD`, `HALF_PPR`, `FULL_PPR`, and `PPR` (`PPR` is a full-PPR alias). Player queries also accept `q` and
 `limit`. The API returns season PPG, recent completed-three-week PPG, momentum, a
@@ -36,6 +39,9 @@ Scoring formats: `STANDARD`, `HALF_PPR`, `FULL_PPR`, and `PPR` (`PPR` is a full-
 javac -d out src/*.java test/*.java
 java -cp out ModelTests
 ```
+
+To run the server against a local mock of Sleeper's API, set `SLEEPER_API_URL`
+(for example `SLEEPER_API_URL=http://localhost:9000/v1 java -cp out Main`).
 
 ## Render deployment
 
@@ -50,7 +56,11 @@ an unavailable or slow Sleeper API does not block Render's health check.
 - **Polymorphism:** position-specific subclasses implement adjustments and volatility.
 - **Encapsulation:** player data is private and exposed through methods.
 - **ArrayList algorithms:** the database filters and sorts player collections.
-- **Comparable:** `Player` implements `Comparable<Player>` for rating-based sorting.
+- **Comparable:** `Player` implements `Comparable<Player>` for rating-based sorting, and
+  `WaiverTarget` implements `Comparable<WaiverTarget>` to sort pickups by add count.
+- **Composition:** a `WaiverTarget` has a `Player` plus its add count, and uses the player's
+  rating and momentum to decide its pickup verdict.
+- **Linear search:** `PlayerDatabase.findPlayer` matches Sleeper's trending player IDs to players.
 
 Ratings and weekly ranges are educational estimates based on public historical/current
 stats, not official projections or guarantees. The current public feed does not supply

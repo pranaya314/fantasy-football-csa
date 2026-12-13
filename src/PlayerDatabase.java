@@ -15,8 +15,14 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class PlayerDatabase {
-    private static final String SLEEPER_API = "https://api.sleeper.app/v1";
+    // SLEEPER_API_URL can point the app at a local mock server for testing.
+    private static final String SLEEPER_API =
+            System.getenv().getOrDefault("SLEEPER_API_URL", "https://api.sleeper.app/v1");
+    public static final int TRENDING_LOOKBACK_HOURS = 24;
+    private static final int TRENDING_LIMIT = 50;
     private volatile ArrayList<Player> players = new ArrayList<>();
+    private volatile ArrayList<WaiverTarget> waiverTargets = new ArrayList<>();
+    private volatile boolean trendingAvailable = false;
     private volatile String season = resolveSeason();
     private volatile int currentWeek = 1;
     private volatile String source = "Loading";
@@ -31,6 +37,8 @@ public final class PlayerDatabase {
 
     public synchronized void refresh() {
         ArrayList<Player> loadedPlayers = new ArrayList<>();
+        ArrayList<WaiverTarget> loadedTargets = new ArrayList<>();
+        boolean loadedTrending = false;
         String loadedSeason = resolveSeason();
         int week = 1;
         String loadedSource = "Sleeper";
@@ -47,6 +55,15 @@ public final class PlayerDatabase {
             Map<String, Map<String, Object>> recentStats = loadRecentStats(loadedSeason, week);
             String playerPayload = fetchJsonText(SLEEPER_API + "/players/nfl");
             loadedPlayers.addAll(buildPlayers(playerPayload, seasonStats, recentStats));
+            // Trending adds are a bonus: if they fail, keep the player board anyway.
+            try {
+                loadedTargets = buildWaiverTargets(fetchJson(SLEEPER_API
+                        + "/players/nfl/trending/add?lookback_hours=" + TRENDING_LOOKBACK_HOURS
+                        + "&limit=" + TRENDING_LIMIT), loadedPlayers);
+                loadedTrending = true;
+            } catch (Exception trendingException) {
+                System.err.println("Trending adds unavailable: " + trendingException.getMessage());
+            }
         } catch (Exception exception) {
             if (!players.isEmpty() && source.equals("Sleeper")) {
                 dataNote = "Live refresh failed; showing the last successful player feed.";
@@ -62,6 +79,8 @@ public final class PlayerDatabase {
 
         Collections.sort(loadedPlayers);
         players = loadedPlayers;
+        waiverTargets = loadedTargets;
+        trendingAvailable = loadedTrending;
         season = loadedSeason;
         currentWeek = week;
         source = loadedSource;
@@ -92,12 +111,46 @@ public final class PlayerDatabase {
     }
 
     public Player findPlayer(String id) {
-        for (Player player : players) {
+        return findPlayer(players, id);
+    }
+
+    /** Linear search through a list of players by Sleeper ID. */
+    static Player findPlayer(List<Player> playerList, String id) {
+        for (Player player : playerList) {
             if (player.getId().equals(id)) {
                 return player;
             }
         }
         return null;
+    }
+
+    /** Trending pickups, most added first. Empty until live data has loaded. */
+    public List<WaiverTarget> getWaiverTargets() {
+        return new ArrayList<>(waiverTargets);
+    }
+
+    public boolean isTrendingAvailable() {
+        return trendingAvailable;
+    }
+
+    /**
+     * Turns Sleeper's trending list ([{"player_id": "...", "count": 123}, ...]) into
+     * WaiverTargets. Players outside this app (kickers, defenses, inactive players) are skipped.
+     */
+    static ArrayList<WaiverTarget> buildWaiverTargets(Object trendingJson, List<Player> playerList) {
+        if (!(trendingJson instanceof List<?> entries)) {
+            throw new IllegalStateException("Trending data was not a list.");
+        }
+        ArrayList<WaiverTarget> targets = new ArrayList<>();
+        for (Object entry : entries) {
+            Map<String, Object> data = object(entry);
+            Player player = findPlayer(playerList, text(data.get("player_id"), ""));
+            if (player != null) {
+                targets.add(new WaiverTarget(player, (int) number(data.get("count"), 0.0)));
+            }
+        }
+        Collections.sort(targets);
+        return targets;
     }
 
     public List<Player> getPlayers() {
