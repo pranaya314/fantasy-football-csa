@@ -49,7 +49,9 @@ public class Main {
         try {
             String path = exchange.getRequestURI().getPath();
             if (path.equals("/") || path.equals("/index.html")) {
-                serveDashboard(exchange);
+                servePage(exchange, "index.html");
+            } else if (path.equals("/privacy") || path.equals("/privacy.html")) {
+                servePage(exchange, "privacy.html");
             } else if (path.equals("/api/health")) {
                 sendJson(exchange, 200, "{\"status\":\"ok\",\"players\":"
                         + database.size() + ",\"season\":\"" + escape(database.getSeason())
@@ -85,14 +87,15 @@ public class Main {
         }
     }
 
-    private static void serveDashboard(HttpExchange exchange) throws IOException {
+    /** Sends one of the HTML pages in the web folder (the dashboard or the privacy policy). */
+    private static void servePage(HttpExchange exchange, String fileName) throws IOException {
         if (!exchange.getRequestMethod().equals("GET")) {
             sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
             return;
         }
-        Path page = Path.of("web", "index.html");
+        Path page = Path.of("web", fileName);
         if (!Files.exists(page)) {
-            sendJson(exchange, 500, "{\"error\":\"Dashboard file is missing.\"}");
+            sendJson(exchange, 500, "{\"error\":\"Page file is missing.\"}");
             return;
         }
         byte[] content = Files.readAllBytes(page);

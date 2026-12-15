@@ -85,6 +85,11 @@ Level Security policies only let a logged-in user read or change their own row. 
 and publishable key in `web/index.html` are safe to be public because of those policies.
 Email confirmation is turned off in Supabase so new accounts can log in right away.
 
+**Continue with Google** also works. It uses a free Google Cloud OAuth client (project
+"Fantasy Football CSA") connected to Supabase's Google provider. Google sends people back to
+`https://fantasy-football-csa.onrender.com`, which is set as the Site URL and an allowed redirect
+URL in Supabase. Google requires a privacy policy, which is at `/privacy` (`web/privacy.html`).
+
 Note: Supabase pauses free projects after about a week with no activity. If log-in stops
 working, open the project in the Supabase dashboard and restore it.
 
