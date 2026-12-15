@@ -257,7 +257,15 @@ public class Main {
             sendJson(exchange, 404, "{\"error\":\"One or more players were not found.\"}");
             return;
         }
-        Trade trade = new Trade(give, get, format);
+        // The person's own roster (My roster tab), so the trade is judged against their team.
+        List<Player> roster = new ArrayList<>();
+        for (String id : parseIds(query.getOrDefault("roster", ""))) {
+            Player player = snapshot.findPlayer(id);
+            if (player != null && roster.size() < 30 && !roster.contains(player)) {
+                roster.add(player);
+            }
+        }
+        Trade trade = new Trade(give, get, format, database.getMatchups(), roster);
         StringBuilder json = new StringBuilder("{\"format\":\"").append(format.name())
                 .append("\",\"verdict\":\"").append(escape(trade.getVerdict()))
                 .append("\",\"summary\":\"").append(escape(trade.getSummary()))
@@ -269,12 +277,19 @@ public class Main {
         json.append("],\"score\":").append(number(trade.getScore()))
                 .append(",\"scoreLabel\":\"").append(escape(trade.getScoreLabel())).append("\",\"categories\":[");
         double[] categoryScores = trade.getCategoryScores();
+        double[] weights = trade.getEffectiveWeights();
         for (int i = 0; i < Trade.CATEGORIES.length; i++) {
-            json.append(i == 0 ? "" : ",").append("{\"name\":\"").append(Trade.CATEGORIES[i])
-                    .append("\",\"weight\":").append(Math.round(Trade.WEIGHTS[i] * 100))
+            if (weights[i] == 0.0) {
+                continue;  // roster fit is skipped when there's no roster
+            }
+            json.append(json.charAt(json.length() - 1) == '[' ? "" : ",").append("{\"name\":\"").append(Trade.CATEGORIES[i])
+                    .append("\",\"weight\":").append(Math.round(weights[i] * 100))
                     .append(",\"score\":").append(number(categoryScores[i])).append('}');
         }
-        json.append("],\"valueChange\":").append(number(trade.getValueChange()))
+        json.append("],\"hasRoster\":").append(trade.hasRoster())
+                .append(",\"lineupBefore\":").append(number(trade.getLineupBefore()))
+                .append(",\"lineupAfter\":").append(number(trade.getLineupAfter()))
+                .append(",\"valueChange\":").append(number(trade.getValueChange()))
                 .append(",\"give\":");
         appendTradeSide(json, give, trade.getGiveValue(), trade.getGiveRating(), format);
         json.append(",\"get\":");

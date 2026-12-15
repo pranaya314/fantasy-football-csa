@@ -199,6 +199,7 @@
         .trade-score-total { text-align:center; min-width:7rem; }
         .trade-score-total b { font-size:2.4rem; line-height:1; color:#fff; font-variant-numeric:tabular-nums; }
         .trade-score-total span { color:var(--muted); font-weight:700; }
+        .trade-lineup { font-size:.78rem; color:#d7dfea; }
         .trade-score-label { color:#d7dfea; font-size:.8rem; font-weight:700; margin-top:.2rem; }
         .trade-cats { display:grid; gap:.45rem; }
         .trade-cat { display:grid; grid-template-columns:8.5rem minmax(0,1fr) 7.5rem; gap:.6rem; align-items:center; font-size:.8rem; }
@@ -1667,6 +1668,7 @@
         }
         const request = ++tradeRequest;
         const query = new URLSearchParams({ give: trade.give.join(","), get: trade.get.join(","), format: $("#format").value });
+        if (roster.length) query.set("roster", roster.join(","));  // judge the trade against your own team
         try {
             const response = await fetch(apiUrl("/api/trade", query));
             const data = await response.json();
@@ -1734,7 +1736,8 @@
             </div>
             <div class="value-bars">${bar("You give", data.give.totalValue)}${bar("You get", data.get.totalValue)}</div>
             ${typeof data.score === "number" ? `<div class="trade-score">
-                <div class="trade-score-total"><b>${Math.round(data.score)}</b><span>/100</span><div class="rating-label mt-1">TRADE SCORE</div><div class="trade-score-label">${esc(data.scoreLabel || "")}</div></div>
+                <div class="trade-score-total"><b>${Math.round(data.score)}</b><span>/100</span><div class="rating-label mt-1">TRADE SCORE</div><div class="trade-score-label">${esc(data.scoreLabel || "")}</div>
+                    ${data.hasRoster ? `<div class="trade-lineup mt-2"><span class="muted">Your lineup this week</span><br><b>${ratingText(data.lineupBefore)}</b> → <b>${ratingText(data.lineupAfter)}</b> pts</div>` : ""}</div>
                 <div class="trade-cats">${(data.categories || []).map((cat) => {
                     const lean = cat.score >= 55 ? "Favors you" : cat.score <= 45 ? "Favors them" : "Even";
                     const tone = cat.score >= 55 ? "good" : cat.score <= 45 ? "bad" : "even";

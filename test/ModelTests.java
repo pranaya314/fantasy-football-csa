@@ -253,8 +253,15 @@ public class ModelTests {
                 "A two-for-one trade should explain that you'd have to drop someone.");
         require(twoForOne.getReasons().get(twoForOne.getReasons().size() - 1).startsWith("Bottom line"),
                 "Every trade explanation should end with a bottom line.");
-        require(new Trade(List.of(starter), List.of(twin), format).getReasons().get(0).startsWith("Both sides are worth about the same"),
+        require(String.join(" ", new Trade(List.of(starter), List.of(twin), format).getReasons()).contains("both sides are worth about the same"),
                 "A fair trade should say both sides are worth about the same.");
+        Trade withRoster = new Trade(List.of(flex), List.of(star), format, Matchups.empty(1), List.of(flex, starter));
+        require(withRoster.getReasons().get(0).startsWith("Your best starting lineup goes from"),
+                "With a roster, the explanation should start with how your lineup changes.");
+        require(withRoster.getLineupAfter() > withRoster.getLineupBefore() && withRoster.getRosterFitScore() > 50,
+                "Swapping a flex for a star should raise your lineup's projection.");
+        require(String.join(" ", new Trade(List.of(star), List.of(starter), format).getReasons()).contains("My roster tab"),
+                "Without a roster, the explanation should suggest adding one.");
         require(twoForOne.getScore() < 45 && new Trade(List.of(starter, flex), List.of(star), format).getScore() > 55,
                 "Losing a star should score low; landing one should score high.");
         require(Math.abs(new Trade(List.of(starter), List.of(twin), format).getScore() - 50) <= 2,

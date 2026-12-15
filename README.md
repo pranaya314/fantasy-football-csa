@@ -176,10 +176,12 @@ an unavailable or slow Sleeper API does not block Render's health check.
   verdict in plain English, most important first: the value gap, who gets the best player, injured
   players, hot or cold players (last 3 weeks vs the season), roster spots, positions changing hands,
   and a bottom line. The API sends these as `reasons`. Each trade also gets a **trade score out of
-  100** (50 = even) from four categories scored from your side of the deal: player value 40%
-  (your share of the total trade value), recent form 20% (last 3 weeks vs the season), health 20%
-  (injured players coming in or going out), and consistency 20% (week-to-week volatility). It is all
-  plain formulas, so it costs nothing to run.
+  100** (50 = even), and the verdict comes from that score. Six categories, scored from your side:
+  projected points this week 25% (season, last 3 weeks and matchup; a side's 2nd, 3rd and 4th
+  players count 30%, 15%, 5%, since only starters score), roster fit 25% (how your best starting
+  lineup's projection changes, using the players on the My roster tab; skipped when the roster is
+  empty), player value 20% (season trade value), recent form 10%, health 10%, and consistency 10%.
+  It is all plain formulas, so it costs nothing to run.
 
 Ratings and weekly ranges are educational estimates based on public historical/current
 stats, not official projections or guarantees. The current public feed does not supply
