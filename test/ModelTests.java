@@ -27,6 +27,7 @@ public class ModelTests {
         testPlayerMatcherFindsSleeperIds();
         testStreamingArrayItems();
         testStatsSourceAndSnapshots();
+        testEspnModeUsesEspnRanks();
         System.out.println("All Java model tests passed.");
     }
 
@@ -422,8 +423,12 @@ public class ModelTests {
     }
 
     private static void testEspnRowsBecomeSeasonAndWeeklyStats() {
-        String receiver = "{\"id\":4241478,\"player\":{\"id\":4241478,\"fullName\":\"Test Receiver\","
-                + "\"defaultPositionId\":3,\"proTeamId\":8,\"stats\":["
+        String receiver = "{\"id\":4241478,\"ratings\":{\"0\":{\"positionalRanking\":8,\"totalRanking\":30,"
+                + "\"totalRating\":31.5}},\"player\":{\"id\":4241478,\"fullName\":\"Test Receiver\","
+                + "\"defaultPositionId\":3,\"proTeamId\":8,\"rankings\":{\"3\":[{\"rank\":0,\"averageRank\":21.0,"
+                + "\"rankType\":\"STANDARD\",\"slotId\":4},{\"rank\":5,\"rankType\":\"PPR\",\"slotId\":4}],"
+                + "\"4\":[{\"rank\":0,\"averageRank\":9.5,\"rankType\":\"PPR\",\"slotId\":4},"
+                + "{\"rank\":0,\"averageRank\":11.25,\"rankType\":\"STANDARD\",\"slotId\":4}]},\"stats\":["
                 + "{\"seasonId\":2026,\"scoringPeriodId\":1,\"statSourceId\":0,\"statSplitTypeId\":1,"
                 + "\"appliedTotal\":20.5,\"stats\":{\"53\":6,\"58\":9,\"43\":1}},"
                 + "{\"seasonId\":2026,\"scoringPeriodId\":2,\"statSourceId\":0,\"statSplitTypeId\":1,"
@@ -465,6 +470,11 @@ public class ModelTests {
                 "The weekly log should skip the empty week and store each format.");
         require((Double) result.recentStats.get("sleeper-wr").get("games") == 2.0,
                 "Recent form should count the last three completed weeks.");
+        require(result.espnRanks.get("sleeper-wr") == 8, "ESPN's season position rank comes from ratings[0].");
+        double[] experts = result.expertRanks.get("sleeper-wr");
+        require(experts[0] == 9.5 && experts[1] == 11.25,
+                "This week's expert ranks come from the next week's consensus averageRank (PPR and standard).");
+        require(!result.espnRanks.containsKey("DET"), "No ESPN rank given means none is stored.");
         Map<String, Object> defenseStats = result.seasonStats.get("DET");
         require((Double) defenseStats.get("sack") == 4.0 && (Double) defenseStats.get("pts_ppr") == 12.0,
                 "A D/ST should match the Sleeper defense for its team.");
@@ -508,6 +518,33 @@ public class ModelTests {
         PlayerDatabase database = new PlayerDatabase();
         require(database.snapshot(StatsSource.ESPN).getSource() == StatsSource.SLEEPER,
                 "Until ESPN loads, asking for ESPN falls back to Sleeper.");
+    }
+
+    private static void testEspnModeUsesEspnRanks() {
+        // Season totals: high 18x10 = 180, mid 16x10 = 160, low 12x10 = 120 (all PPR).
+        Player high = formPlayer("high", "WR", "", 18, 18);
+        Player mid = formPlayer("mid", "WR", "", 16, 16);
+        Player low = formPlayer("low", "WR", "", 12, 12);
+        Player unplayed = new WideReceiver("none", "No Stats", "TST", "", 1, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false);
+        // ESPN says mid is WR2 and high is WR3 (ESPN's number wins in full PPR); low has no ESPN rank.
+        Map<String, Integer> espnRanks = Map.of("high", 3, "mid", 2);
+        Map<String, double[]> experts = Map.of("low", new double[] {4.5, 0.0}, "high", new double[] {7.0, 2.0});
+        new PlayerSnapshot(StatsSource.ESPN, List.of(low, unplayed, mid, high), List.of(), false, espnRanks, experts);
+        require(mid.getPositionRank(ScoringFormat.PPR) == 2 && high.getPositionRank(ScoringFormat.PPR) == 3,
+                "In full PPR, ESPN mode shows ESPN's own position ranks.");
+        require(low.getPositionRank(ScoringFormat.PPR) == 3,
+                "A player ESPN doesn't rank is ranked by total points.");
+        require(high.getPositionRank(ScoringFormat.STANDARD) == 1 && mid.getPositionRank(ScoringFormat.STANDARD) == 2,
+                "In standard, players are ranked by total points, the way ESPN ranks.");
+        require(unplayed.getPositionRank(ScoringFormat.PPR) == 0, "A player with no games isn't ranked.");
+        require(low.getExpertRank(ScoringFormat.PPR) == 1 && high.getExpertRank(ScoringFormat.PPR) == 2,
+                "This week's expert ranks follow the experts' average rank.");
+        require(high.getExpertRank(ScoringFormat.STANDARD) == 1 && low.getExpertRank(ScoringFormat.STANDARD) == 0,
+                "Standard uses ESPN's standard expert rankings.");
+        String advice = StartSitAdvisor.advise(high, ScoringFormat.PPR, Map.of("high", 3), Map.of("high", 3),
+                Matchups.empty(14)).getExplanation();
+        require(advice.contains("ESPN's experts rank him WR2 for this week"), "Advice should mention ESPN's expert rank.");
     }
 
     private static void require(boolean condition, String message) {

@@ -123,6 +123,17 @@ public abstract class Player implements Comparable<Player> {
         this.weeklyLog = weeklyLog;
     }
 
+    /** ESPN experts' rank at his position for this week (1 = best, 0 = no ESPN ranking). */
+    private final java.util.EnumMap<ScoringFormat, Integer> expertRanks = new java.util.EnumMap<>(ScoringFormat.class);
+
+    public int getExpertRank(ScoringFormat format) {
+        return expertRanks.getOrDefault(format, 0);
+    }
+
+    public void setExpertRank(ScoringFormat format, int rank) {
+        expertRanks.put(format, rank);
+    }
+
     public int getPositionRank(ScoringFormat format) {
         return positionRanks.getOrDefault(format, 0);
     }

@@ -146,6 +146,7 @@ public class StartSitAdvisor {
         text.append(matchupSentence(player, matchups));
         text.append(' ').append(projectionSentence(player, format, matchups));
         text.append(weekRankSentence(player, weekRanks));
+        text.append(expertRankSentence(player, format));
         text.append(seasonRankSentence(player, seasonRanks));
         text.append(roughStretchSentence(player, format, seasonRanks));
         text.append(consistencySentence(player, format));
@@ -289,6 +290,7 @@ public class StartSitAdvisor {
         }
         text.append(gameSentence(player, matchups));
         text.append(matchupSentence(player, matchups));
+        text.append(expertRankSentence(player, format));
         text.append(seasonRankSentence(player, seasonRanks));
         text.append(formSentence(player, format));
         text.append(consistencySentence(player, format));
@@ -435,6 +437,16 @@ public class StartSitAdvisor {
         return " That's " + player.getPosition() + rank + " among this week's projections, and about "
                 + starterTier(player.getPosition()) + " " + plural(player.getPosition())
                 + " start in a 12-team league.";
+    }
+
+    /** " ESPN's experts rank him WR9 for this week." (only with ESPN stats) */
+    private static String expertRankSentence(Player player, ScoringFormat format) {
+        int rank = player.getExpertRank(format);
+        if (rank <= 0) {
+            return "";
+        }
+        return " ESPN's experts rank " + (isTeam(player) ? "them " : "him ") + player.getPosition() + rank
+                + " for this week.";
     }
 
     private static String seasonRankSentence(Player player, Map<String, Integer> seasonRanks) {

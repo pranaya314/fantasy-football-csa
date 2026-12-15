@@ -124,16 +124,19 @@ public final class PlayerDatabase {
     private void refreshEspn(String playerPayload, String loadedSeason, int lastCompletedWeek, Object trendingJson) {
         try {
             EspnFeed.Result result = EspnFeed.load(loadedSeason, lastCompletedWeek, buildMatcher(playerPayload));
+            // Every active player is included; anyone ESPN doesn't list just has no ESPN stats.
             ArrayList<Player> espnPlayers = buildPlayers(
-                    playerPayload, result.seasonStats, result.recentStats, result.seasonStats.keySet());
+                    playerPayload, result.seasonStats, result.recentStats, null);
             for (Player player : espnPlayers) {
                 player.setWeeklyLog(result.weeklyLogs.getOrDefault(player.getId(), new WeeklyLog(lastCompletedWeek)));
             }
             Collections.sort(espnPlayers);
             List<WaiverTarget> targets = trendingJson == null ? List.of() : buildWaiverTargets(trendingJson, espnPlayers);
-            espn = new PlayerSnapshot(StatsSource.ESPN, espnPlayers, targets, trendingJson != null);
-            espnNote = "ESPN stats and fantasy points (ESPN scoring) for " + espnPlayers.size()
-                    + " players: ESPN's " + EspnFeed.TOP_PLAYERS + " most-rostered players plus every kicker and defense.";
+            espn = new PlayerSnapshot(StatsSource.ESPN, espnPlayers, targets, trendingJson != null,
+                    result.espnRanks, result.expertRanks);
+            espnNote = "ESPN stats, fantasy points (ESPN scoring), and ESPN's own position ranks for all "
+                    + espnPlayers.size() + " active players (" + result.getMatched() + " with ESPN stats)."
+                    + (result.expertRanks.isEmpty() ? "" : " Includes ESPN's expert rankings for this week.");
             System.out.println("ESPN stats loaded: " + result.getEspnPlayers() + " ESPN players, "
                     + result.getMatched() + " matched, " + result.getUnmatched() + " unmatched.");
         } catch (Exception | OutOfMemoryError exception) {

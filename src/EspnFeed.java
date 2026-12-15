@@ -15,12 +15,12 @@ public final class EspnFeed {
     // ESPN_API_URL can point at a local mock for testing.
     private static final String API = System.getenv().getOrDefault(
             "ESPN_API_URL", "https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons");
-    public static final int TOP_PLAYERS = 500;
-
-    /** ESPN's lineup slot IDs, used to ask for one group of positions at a time. */
-    private static final String SKILL_SLOTS = "[0,2,4,6]";
-    private static final String KICKER_SLOT = "[17]";
-    private static final String DEFENSE_SLOT = "[16]";
+    /**
+     * One request per position: ESPN's lineup slot ID and how many players to ask for, most-rostered
+     * first. That's about 1,250 players, which covers everyone who plays; anyone ESPN doesn't list
+     * still shows up with zero ESPN stats.
+     */
+    private static final int[][] REQUESTS = {{0, 150}, {2, 300}, {4, 450}, {6, 250}, {17, 60}, {16, 40}};
 
     /** ESPN's numeric team IDs. ESPN calls Washington "WSH"; the app (like Sleeper) uses "WAS". */
     private static final Map<Integer, String> TEAMS = new HashMap<>();
@@ -53,6 +53,10 @@ public final class EspnFeed {
         public final Map<String, Map<String, Object>> seasonStats = new HashMap<>();
         public final Map<String, Map<String, Object>> recentStats = new HashMap<>();
         public final Map<String, WeeklyLog> weeklyLogs = new HashMap<>();
+        /** ESPN's own season position rank (its PPR "PRK"), e.g. 8 for WR8. */
+        public final Map<String, Integer> espnRanks = new HashMap<>();
+        /** ESPN experts' consensus average rank for this week: {PPR, STANDARD}, 0 if missing. */
+        public final Map<String, double[]> expertRanks = new HashMap<>();
         private int espnPlayers;
         private int unmatched;
 
@@ -79,13 +83,10 @@ public final class EspnFeed {
     public static Result load(String season, int lastCompletedWeek, PlayerMatcher matcher) throws Exception {
         Result result = new Result();
         java.util.Set<String> seen = new java.util.HashSet<>();
-        String[][] requests = {
-            {SKILL_SLOTS, String.valueOf(TOP_PLAYERS)}, {KICKER_SLOT, "40"}, {DEFENSE_SLOT, "40"}
-        };
         int loaded = 0;
         Exception lastError = null;
-        for (String[] request : requests) {
-            String filter = "{\"players\":{\"filterSlotIds\":{\"value\":" + request[0] + "},"
+        for (int[] request : REQUESTS) {
+            String filter = "{\"players\":{\"filterSlotIds\":{\"value\":[" + request[0] + "]},"
                     + "\"sortPercOwned\":{\"sortPriority\":1,\"sortAsc\":false},\"limit\":" + request[1] + "}}";
             String text;
             try {
@@ -94,7 +95,7 @@ public final class EspnFeed {
                         Map.of("X-Fantasy-Filter", filter));
             } catch (Exception exception) {
                 lastError = exception;
-                System.err.println("ESPN request failed (" + request[0] + "): " + exception.getMessage());
+                System.err.println("ESPN request failed (slot " + request[0] + "): " + exception.getMessage());
                 continue;
             }
             loaded++;
@@ -110,7 +111,8 @@ public final class EspnFeed {
     /** Converts one ESPN player into Sleeper-style season, recent, and weekly stats. */
     static void addPlayer(Object element, String season, int lastCompletedWeek, PlayerMatcher matcher,
             java.util.Set<String> seen, Result result) {
-        Map<String, Object> info = PlayerDatabase.object(PlayerDatabase.object(element).get("player"));
+        Map<String, Object> entry = PlayerDatabase.object(element);
+        Map<String, Object> info = PlayerDatabase.object(entry.get("player"));
         String position = POSITIONS.get((int) PlayerDatabase.number(info.get("defaultPositionId"), 0.0));
         if (position == null) {
             return;
@@ -165,6 +167,30 @@ public final class EspnFeed {
                     add(recent, "rec", receptions);
                     add(recent, "games", 1.0);
                 }
+            }
+        }
+        // ESPN's season position rank lives in ratings["0"] (scoring period 0 = the whole season).
+        Map<String, Object> seasonRating = PlayerDatabase.object(PlayerDatabase.object(entry.get("ratings")).get("0"));
+        int espnRank = (int) PlayerDatabase.number(seasonRating.get("positionalRanking"), 0.0);
+        if (espnRank > 0) {
+            result.espnRanks.put(sleeperId, espnRank);
+        }
+        // ESPN's expert rankings for the coming week, keyed by week number; the consensus entry has averageRank.
+        Object weekRankings = PlayerDatabase.object(info.get("rankings")).get(String.valueOf(lastCompletedWeek + 1));
+        if (weekRankings instanceof List<?> rankList) {
+            double[] consensus = new double[2];
+            for (Object rankValue : rankList) {
+                Map<String, Object> ranking = PlayerDatabase.object(rankValue);
+                double average = PlayerDatabase.number(ranking.get("averageRank"), 0.0);
+                String type = PlayerDatabase.text(ranking.get("rankType"), "");
+                if (average > 0.0 && type.equals("PPR")) {
+                    consensus[0] = average;
+                } else if (average > 0.0 && type.equals("STANDARD")) {
+                    consensus[1] = average;
+                }
+            }
+            if (consensus[0] > 0.0 || consensus[1] > 0.0) {
+                result.expertRanks.put(sleeperId, consensus);
             }
         }
         result.seasonStats.put(sleeperId, totals);

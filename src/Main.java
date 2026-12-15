@@ -497,6 +497,7 @@ public class Main {
                 .append("\"team\":\"").append(escape(player.getTeam())).append("\",")
                 .append("\"position\":\"").append(escape(player.getPosition())).append("\",")
                 .append("\"positionRank\":").append(player.getPositionRank(format)).append(',')
+                .append("\"expertRank\":").append(player.getExpertRank(format)).append(',')
                 .append("\"injuryStatus\":\"").append(escape(player.getInjuryStatus())).append("\",")
                 .append("\"yearsExperience\":").append(player.getYearsExperience()).append(',')
                 .append("\"rookie\":").append(player.isRookie()).append(',')

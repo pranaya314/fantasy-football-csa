@@ -526,7 +526,7 @@
     })[verdict] || "verdict-bench";
     /** "WR12"-style rank within the player's position for the selected scoring format. */
     const rankChip = (player) => player.positionRank
-        ? `<span class="rank-chip" title="Ranked ${player.positionRank} among ${esc(player.position)}s">${esc(player.position)}${player.positionRank}</span>` : "";
+        ? `<span class="rank-chip" title="${statsSource.value === "espn" ? "ESPN's position rank" : "Position rank by rating"}: ${player.positionRank} among ${esc(player.position)}s">${esc(player.position)}${player.positionRank}</span>` : "";
     // Browser storage can be unavailable (private mode, blocked cookies), so every use is guarded.
     const store = {
         get(key, fallback) { try { const v = window.localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
@@ -974,13 +974,14 @@
             $("#startsit-week").textContent = data.week;
             const injury = player.injuryStatus ? `<span class="badge text-bg-warning ms-1">${esc(player.injuryStatus)}</span>` : "";
             const weekRank = call.weekRank ? `<span class="fact-chip">${esc(player.position)}${call.weekRank} this week</span>` : "";
+            const expertRank = player.expertRank ? `<span class="fact-chip"><i class="bi bi-people"></i>ESPN experts: ${esc(player.position)}${player.expertRank}</span>` : "";
             $("#advice-result").innerHTML = `<div class="advice-card">
                 ${playerAvatar(player, "lg")}
                 <div>
                     <span class="verdict ${adviceClass(call.call)}">WEEK ${data.week}</span>
                     <div class="advice-verdict mt-1">${esc(call.call)}</div>
                     <div class="player-meta mt-1"><b class="text-white">${esc(player.name)}</b> · ${esc(player.position)} · ${esc(player.team)}${rankChip(player)}${injury}</div>
-                    <div class="advice-facts">${matchupChips(call)}${weekRank}</div>
+                    <div class="advice-facts">${matchupChips(call)}${weekRank}${expertRank}</div>
                 </div>
                 <div class="advice-numbers"><b>${ratingText(call.projected)}</b><small>projected points</small></div>
                 <p class="advice-text">${esc(call.explanation)}</p>
@@ -1331,6 +1332,7 @@
         const hasWeeks = (player.weekly || []).some((value) => value !== null);
         const skill = ["QB", "RB", "WR", "TE"].includes(player.position);
         const tiles = [
+            ...(player.expertRank ? [[`${esc(player.position)}${player.expertRank}`, "ESPN experts' rank this week"]] : []),
             [ratingText(player.seasonPPG), "Season points per game"],
             [ratingText(player.recentPointsPerGame), player.recentDataAvailable ? "Last 3 weeks per game" : "Recent weeks unavailable"],
             [countText(hasWeeks ? player.gamesPlayed : player.games), "Games played"],

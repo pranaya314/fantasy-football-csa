@@ -20,15 +20,90 @@ public final class PlayerSnapshot {
 
     public PlayerSnapshot(StatsSource source, List<Player> players, List<WaiverTarget> waiverTargets,
             boolean trendingAvailable) {
+        this(source, players, waiverTargets, trendingAvailable, null, null);
+    }
+
+    /**
+     * @param espnRanks   ESPN's own season position ranks (its PPR rank), or null to rank by the
+     *                    app's rating (Sleeper)
+     * @param expertRanks ESPN experts' consensus average rank for this week, {PPR, STANDARD}, or null
+     */
+    public PlayerSnapshot(StatsSource source, List<Player> players, List<WaiverTarget> waiverTargets,
+            boolean trendingAvailable, Map<String, Integer> espnRanks, Map<String, double[]> expertRanks) {
         this.source = source;
         this.players = Collections.unmodifiableList(new ArrayList<>(players));
-        this.positionRanks = PlayerDatabase.rankByPosition(this.players);
+        this.positionRanks = espnRanks == null
+                ? PlayerDatabase.rankByPosition(this.players)
+                : rankLikeEspn(this.players, espnRanks);
+        if (expertRanks != null) {
+            setExpertRanks(this.players, expertRanks);
+        }
         this.waiverTargets = Collections.unmodifiableList(new ArrayList<>(waiverTargets));
         this.trendingAvailable = trendingAvailable;
         // Each player remembers his own rank so it can be sent with him.
         for (Player player : this.players) {
             for (ScoringFormat format : ScoringFormat.values()) {
                 player.setPositionRank(format, positionRanks.get(format).getOrDefault(player.getId(), 0));
+            }
+        }
+    }
+
+    /**
+     * Ranks players the way ESPN does: by total fantasy points at each position. In full PPR,
+     * ESPN's scoring, each player gets ESPN's own rank number wherever ESPN provides one.
+     */
+    static Map<ScoringFormat, Map<String, Integer>> rankLikeEspn(List<Player> playerList, Map<String, Integer> espnRanks) {
+        Map<ScoringFormat, Map<String, Integer>> result = new java.util.EnumMap<>(ScoringFormat.class);
+        for (ScoringFormat format : ScoringFormat.values()) {
+            ArrayList<Player> played = new ArrayList<>();
+            for (Player player : playerList) {
+                if (player.getGames() > 0.0) {
+                    played.add(player);
+                }
+            }
+            played.sort(Comparator.comparingDouble((Player player) -> totalPoints(player, format)).reversed());
+            Map<String, Integer> ranks = new HashMap<>();
+            Map<String, Integer> counts = new HashMap<>();
+            for (Player player : played) {
+                ranks.put(player.getId(), counts.merge(player.getPosition(), 1, Integer::sum));
+            }
+            if (format == ScoringFormat.PPR || format == ScoringFormat.FULL_PPR) {
+                for (Player player : playerList) {
+                    Integer espnRank = espnRanks.get(player.getId());
+                    if (espnRank != null && espnRank > 0) {
+                        ranks.put(player.getId(), espnRank);
+                    }
+                }
+            }
+            result.put(format, ranks);
+        }
+        return result;
+    }
+
+    private static double totalPoints(Player player, ScoringFormat format) {
+        return player.getSeasonPointsPerGame(format) * player.getGames();
+    }
+
+    /**
+     * Turns ESPN experts' average ranks into this week's position ranks (lowest average = 1).
+     * Standard uses ESPN's standard rankings; half and full PPR use its PPR rankings.
+     */
+    static void setExpertRanks(List<Player> playerList, Map<String, double[]> expertRanks) {
+        for (ScoringFormat format : ScoringFormat.values()) {
+            int column = format == ScoringFormat.STANDARD ? 1 : 0;
+            ArrayList<Player> ranked = new ArrayList<>();
+            for (Player player : playerList) {
+                double[] averages = expertRanks.get(player.getId());
+                if (averages != null && averages[column] > 0.0) {
+                    ranked.add(player);
+                } else {
+                    player.setExpertRank(format, 0);
+                }
+            }
+            ranked.sort(Comparator.comparingDouble((Player player) -> expertRanks.get(player.getId())[column]));
+            Map<String, Integer> counts = new HashMap<>();
+            for (Player player : ranked) {
+                player.setExpertRank(format, counts.merge(player.getPosition(), 1, Integer::sum));
             }
         }
     }

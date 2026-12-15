@@ -102,10 +102,14 @@ an unavailable or slow Sleeper API does not block Render's health check.
   Players in the top half of their position on the season are never told to sit unless they're
   hurt or on bye.
 - **Two stats sources (Sleeper or ESPN):** `StatsSource` is an enum, and `PlayerDatabase` keeps a
-  `PlayerSnapshot` for each. `EspnFeed` reads ESPN's public (undocumented) fantasy API: ESPN's
-  500 most-rostered players plus every kicker and defense, using ESPN's default PPR scoring
-  (including ESPN's own kicker and D/ST scoring). Half PPR and standard come from taking
-  receptions back out. `PlayerMatcher` matches each ESPN player to the Sleeper player by ESPN ID,
+  `PlayerSnapshot` for each. `EspnFeed` reads ESPN's public (undocumented) fantasy API, one
+  request per position (about 1,250 players, most-rostered first), using ESPN's default PPR
+  scoring (including ESPN's own kicker and D/ST scoring). Half PPR and standard come from taking
+  receptions back out. ESPN mode includes every active player (anyone ESPN doesn't list has no
+  ESPN stats), shows ESPN's own position ranks (`ratings["0"].positionalRanking`; for half PPR and
+  standard, players are ranked by total points the way ESPN ranks), and adds ESPN experts'
+  consensus rank for the coming week (`rankings[week]`, `averageRank`). Ranks update with every
+  30-minute refresh. `PlayerMatcher` matches each ESPN player to the Sleeper player by ESPN ID,
   then by name and position (team breaks ties), and defenses by team, so photos, saved rosters, and
   trades work with either source. The player list, NFL schedule, matchup data, and waiver-wire
   trending adds always come from Sleeper. If ESPN can't be reached, the site shows Sleeper's stats
