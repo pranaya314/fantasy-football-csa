@@ -21,6 +21,8 @@ public abstract class Player implements Comparable<Player> {
     private final double opportunity;
     private final boolean recentAvailable;
     private WeeklyLog weeklyLog = new WeeklyLog(0);
+    /** Rank at his position in each scoring format (1 = best, 0 = unranked). */
+    private final java.util.EnumMap<ScoringFormat, Integer> positionRanks = new java.util.EnumMap<>(ScoringFormat.class);
 
     /** With at least this many games, volatility comes from real week-to-week swings. */
     public static final int MIN_GAMES_FOR_WEEKLY_VOLATILITY = 4;
@@ -119,6 +121,14 @@ public abstract class Player implements Comparable<Player> {
 
     public void setWeeklyLog(WeeklyLog weeklyLog) {
         this.weeklyLog = weeklyLog;
+    }
+
+    public int getPositionRank(ScoringFormat format) {
+        return positionRanks.getOrDefault(format, 0);
+    }
+
+    public void setPositionRank(ScoringFormat format, int rank) {
+        positionRanks.put(format, rank);
     }
 
     public double getSeasonPoints(ScoringFormat format) {

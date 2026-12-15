@@ -3,6 +3,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 public final class JsonParser {
     private final String text;
@@ -32,6 +33,52 @@ public final class JsonParser {
         parser.skipWhitespace();
         if (parser.index != text.length()) {
             throw new IllegalArgumentException("Unexpected content after JSON value.");
+        }
+    }
+
+    /**
+     * Reads a JSON object and hands each element of one array field to the consumer, one at a
+     * time, so a large list (like ESPN's players) never has to sit in memory all at once.
+     * Every other field is read and skipped.
+     */
+    public static void forEachArrayItem(String text, String field, Consumer<Object> consumer) {
+        JsonParser parser = new JsonParser(text);
+        parser.skipWhitespace();
+        if (parser.index >= text.length() || text.charAt(parser.index) != '{') {
+            throw new IllegalArgumentException("Expected a JSON object.");
+        }
+        parser.readObjectEntriesStreaming(field, consumer);
+        parser.skipWhitespace();
+        if (parser.index != text.length()) {
+            throw new IllegalArgumentException("Unexpected content after JSON value.");
+        }
+    }
+
+    private void readObjectEntriesStreaming(String field, Consumer<Object> consumer) {
+        index++;
+        skipWhitespace();
+        if (take('}')) {
+            return;
+        }
+        while (true) {
+            skipWhitespace();
+            if (index >= text.length() || text.charAt(index) != '"') {
+                throw new IllegalArgumentException("Expected a JSON object key.");
+            }
+            String key = readString();
+            skipWhitespace();
+            require(':');
+            skipWhitespace();
+            if (key.equals(field) && index < text.length() && text.charAt(index) == '[') {
+                readArrayItems(consumer);
+            } else {
+                readValue();
+            }
+            skipWhitespace();
+            if (take('}')) {
+                return;
+            }
+            require(',');
         }
     }
 
@@ -91,16 +138,21 @@ public final class JsonParser {
 
     private List<Object> readArray() {
         List<Object> array = new ArrayList<>();
+        readArrayItems(array::add);
+        return array;
+    }
+
+    private void readArrayItems(Consumer<Object> consumer) {
         index++;
         skipWhitespace();
         if (take(']')) {
-            return array;
+            return;
         }
         while (true) {
-            array.add(readValue());
+            consumer.accept(readValue());
             skipWhitespace();
             if (take(']')) {
-                return array;
+                return;
             }
             require(',');
         }

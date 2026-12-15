@@ -44,6 +44,10 @@ or Gradle are used.
   each with an add count, a pickup verdict (`PRIORITY ADD`, `SOLID PICKUP`, or `HYPE CHECK`),
   and a short note
 
+Every endpoint also accepts `stats=sleeper` (the default) or `stats=espn` to choose where stats
+and fantasy points come from. The website has a Sleeper / ESPN switch in the top bar and
+remembers the choice.
+
 Scoring formats: `STANDARD`, `HALF_PPR`, `FULL_PPR`, and `PPR` (`PPR` is a full-PPR alias).
 Full PPR is the default, and the dashboard remembers the format each person picks. Every player
 includes `positionRank`, their rank by rating among players at the same position (`WR12`) in the
@@ -58,9 +62,10 @@ javac -d out src/*.java test/*.java
 java -cp out ModelTests
 ```
 
-To run the server against a local mock of Sleeper's API, set `SLEEPER_API_URL` and
-`SLEEPER_SCHEDULE_URL` (for example `SLEEPER_API_URL=http://localhost:9000/v1
-SLEEPER_SCHEDULE_URL=http://localhost:9000/schedule java -cp out Main`).
+To run the server against local mocks, set `SLEEPER_API_URL`, `SLEEPER_SCHEDULE_URL`, and
+`ESPN_API_URL` (for example `SLEEPER_API_URL=http://localhost:9000/v1
+SLEEPER_SCHEDULE_URL=http://localhost:9000/schedule ESPN_API_URL=http://localhost:9000/espn
+java -cp out Main`).
 
 ## Render deployment
 
@@ -96,6 +101,15 @@ an unavailable or slow Sleeper API does not block Render's health check.
   this week's games and byes from Sleeper's schedule (`api.sleeper.com/schedule/nfl/regular/{season}`).
   Players in the top half of their position on the season are never told to sit unless they're
   hurt or on bye.
+- **Two stats sources (Sleeper or ESPN):** `StatsSource` is an enum, and `PlayerDatabase` keeps a
+  `PlayerSnapshot` for each. `EspnFeed` reads ESPN's public (undocumented) fantasy API: ESPN's
+  500 most-rostered players plus every kicker and defense, using ESPN's default PPR scoring
+  (including ESPN's own kicker and D/ST scoring). Half PPR and standard come from taking
+  receptions back out. `PlayerMatcher` matches each ESPN player to the Sleeper player by ESPN ID,
+  then by name and position (team breaks ties), and defenses by team, so photos, saved rosters, and
+  trades work with either source. The player list, NFL schedule, matchup data, and waiver-wire
+  trending adds always come from Sleeper. If ESPN can't be reached, the site shows Sleeper's stats
+  with a note.
 - **Typo-tolerant search:** `NameSearch` finds players by initials ("JSN"), ignores punctuation
   ("Ja'Marr"), and accepts small typos using Levenshtein edit distance, computed with a 2D array.
 - **Trade analyzer:** `Trade` keeps two `ArrayList<Player>` sides and loops over them to total

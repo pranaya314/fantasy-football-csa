@@ -112,9 +112,14 @@ public class Main {
         ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
         String search = query.getOrDefault("q", "");
         int limit = parseLimit(query.getOrDefault("limit", "500"));
-        List<Player> matches = database.getPlayers(position, search, format, limit);
+        StatsSource requested = StatsSource.from(query.get("stats"));
+        PlayerSnapshot snapshot = database.snapshot(requested);
+        List<Player> matches = snapshot.getPlayers(position, search, format, limit);
         StringBuilder json = new StringBuilder("{\"season\":\"")
                 .append(escape(database.getSeason()))
+                .append("\",\"stats\":\"").append(snapshot.getSource().getLabel())
+                .append("\",\"requestedStats\":\"").append(requested.getLabel())
+                .append("\",\"statsNote\":\"").append(escape(database.getStatsNote(requested)))
                 .append("\",\"week\":").append(database.getCurrentWeek())
                 .append(",\"source\":\"").append(escape(database.getSource()))
                 .append("\",\"note\":\"").append(escape(database.getDataNote()))
@@ -138,7 +143,7 @@ public class Main {
         }
         Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
         ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
-        Player player = database.findPlayer(playerId);
+        Player player = snapshotFor(query).findPlayer(playerId);
         if (player == null) {
             sendJson(exchange, 404, "{\"error\":\"Player not found\"}");
             return;
@@ -160,8 +165,9 @@ public class Main {
             throw new IllegalArgumentException("Provide both player IDs as a and b.");
         }
         ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
-        Player first = database.findPlayer(firstId);
-        Player second = database.findPlayer(secondId);
+        PlayerSnapshot snapshot = snapshotFor(query);
+        Player first = snapshot.findPlayer(firstId);
+        Player second = snapshot.findPlayer(secondId);
         if (first == null || second == null) {
             sendJson(exchange, 404, "{\"error\":\"One or both players were not found.\"}");
             return;
@@ -185,9 +191,10 @@ public class Main {
         }
         Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
         ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
-        List<WaiverTarget> targets = database.getWaiverTargets();
+        PlayerSnapshot snapshot = snapshotFor(query);
+        List<WaiverTarget> targets = snapshot.getWaiverTargets();
         StringBuilder json = new StringBuilder("{\"available\":")
-                .append(database.isTrendingAvailable())
+                .append(snapshot.isTrendingAvailable())
                 .append(",\"loading\":").append(database.isLoading())
                 .append(",\"lookbackHours\":").append(PlayerDatabase.TRENDING_LOOKBACK_HOURS)
                 .append(",\"format\":\"").append(format.name())
@@ -224,6 +231,7 @@ public class Main {
             throw new IllegalArgumentException("Each side can have at most "
                     + Trade.MAX_PLAYERS_PER_SIDE + " players.");
         }
+        PlayerSnapshot snapshot = snapshotFor(query);
         List<Player> give = new ArrayList<>();
         List<Player> get = new ArrayList<>();
         Set<String> seen = new HashSet<>();
@@ -231,13 +239,13 @@ public class Main {
             if (!seen.add(id)) {
                 throw new IllegalArgumentException("A player can only appear once in a trade.");
             }
-            give.add(database.findPlayer(id));
+            give.add(snapshot.findPlayer(id));
         }
         for (String id : getIds) {
             if (!seen.add(id)) {
                 throw new IllegalArgumentException("A player can only appear once in a trade.");
             }
-            get.add(database.findPlayer(id));
+            get.add(snapshot.findPlayer(id));
         }
         if (give.contains(null) || get.contains(null)) {
             sendJson(exchange, 404, "{\"error\":\"One or more players were not found.\"}");
@@ -289,10 +297,11 @@ public class Main {
             throw new IllegalArgumentException("A roster can have at most "
                     + StartSitAdvisor.MAX_ROSTER + " players.");
         }
+        PlayerSnapshot snapshot = snapshotFor(query);
         List<Player> roster = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (String id : ids) {
-            Player player = database.findPlayer(id);
+            Player player = snapshot.findPlayer(id);
             // Skip repeats and players who are no longer in the feed instead of failing.
             if (player != null && seen.add(id)) {
                 roster.add(player);
@@ -300,8 +309,8 @@ public class Main {
         }
         Matchups matchups = database.getMatchups();
         List<StartSitCall> calls = StartSitAdvisor.buildLineup(
-                roster, format, database.getPositionRanks(format), matchups);
-        Map<String, Integer> weekRanks = StartSitAdvisor.weeklyRanks(database.getPlayers(), format, matchups);
+                roster, format, snapshot.getPositionRanks(format), matchups);
+        Map<String, Integer> weekRanks = StartSitAdvisor.weeklyRanks(snapshot.getPlayers(), format, matchups);
         StringBuilder json = new StringBuilder("{\"week\":").append(database.getCurrentWeek())
                 .append(",\"format\":\"").append(format.name())
                 .append("\",\"hasSchedule\":").append(matchups.hasSchedule())
@@ -321,9 +330,10 @@ public class Main {
         Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
         ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
         int limit = Math.min(40, parseLimit(query.getOrDefault("limit", "12")));
-        List<Player> players = database.getPlayers();
+        PlayerSnapshot snapshot = snapshotFor(query);
+        List<Player> players = snapshot.getPlayers();
         Matchups matchups = database.getMatchups();
-        Map<String, Integer> seasonRanks = database.getPositionRanks(format);
+        Map<String, Integer> seasonRanks = snapshot.getPositionRanks(format);
         Map<String, Integer> weekRanks = StartSitAdvisor.weeklyRanks(players, format, matchups);
         StringBuilder json = new StringBuilder("{\"week\":").append(database.getCurrentWeek())
                 .append(",\"format\":\"").append(format.name())
@@ -344,15 +354,16 @@ public class Main {
         }
         Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
         ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
-        Player player = database.findPlayer(query.getOrDefault("id", ""));
+        PlayerSnapshot snapshot = snapshotFor(query);
+        Player player = snapshot.findPlayer(query.getOrDefault("id", ""));
         if (player == null) {
             sendJson(exchange, 404, "{\"error\":\"Player not found\"}");
             return;
         }
         Matchups matchups = database.getMatchups();
-        Map<String, Integer> weekRanks = StartSitAdvisor.weeklyRanks(database.getPlayers(), format, matchups);
+        Map<String, Integer> weekRanks = StartSitAdvisor.weeklyRanks(snapshot.getPlayers(), format, matchups);
         StartSitCall advice = StartSitAdvisor.advise(
-                player, format, database.getPositionRanks(format), weekRanks, matchups);
+                player, format, snapshot.getPositionRanks(format), weekRanks, matchups);
         StringBuilder json = new StringBuilder("{\"week\":").append(database.getCurrentWeek())
                 .append(",\"format\":\"").append(format.name())
                 .append("\",\"hasSchedule\":").append(matchups.hasSchedule())
@@ -413,6 +424,11 @@ public class Main {
         }
     }
 
+    /** The players for the stats source the request asks for (?stats=espn); Sleeper by default. */
+    private static PlayerSnapshot snapshotFor(Map<String, String> query) {
+        return database.snapshot(StatsSource.from(query.get("stats")));
+    }
+
     private static List<String> parseIds(String value) {
         List<String> ids = new ArrayList<>();
         for (String part : value.split(",")) {
@@ -468,7 +484,7 @@ public class Main {
                 .append("\"name\":\"").append(escape(player.getName())).append("\",")
                 .append("\"team\":\"").append(escape(player.getTeam())).append("\",")
                 .append("\"position\":\"").append(escape(player.getPosition())).append("\",")
-                .append("\"positionRank\":").append(database.getPositionRank(player, format)).append(',')
+                .append("\"positionRank\":").append(player.getPositionRank(format)).append(',')
                 .append("\"injuryStatus\":\"").append(escape(player.getInjuryStatus())).append("\",")
                 .append("\"yearsExperience\":").append(player.getYearsExperience()).append(',')
                 .append("\"rookie\":").append(player.isRookie()).append(',')

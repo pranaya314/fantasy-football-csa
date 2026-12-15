@@ -23,6 +23,10 @@ public class ModelTests {
         testStarsAreNeverBenchedForASlump();
         testWeeklyStartsAreSleepersAndGreatMatchups();
         testForgivingNameSearch();
+        testEspnRowsBecomeSeasonAndWeeklyStats();
+        testPlayerMatcherFindsSleeperIds();
+        testStreamingArrayItems();
+        testStatsSourceAndSnapshots();
         System.out.println("All Java model tests passed.");
     }
 
@@ -415,6 +419,95 @@ public class ModelTests {
         require(NameSearch.score("Joe Burrow", "CIN", "cin") == 4, "A team abbreviation should match.");
         require(NameSearch.score("Joe Burrow", "CIN", "zzzz") == 0, "Unrelated text shouldn't match.");
         require(NameSearch.editDistance("jammar", "jamarr") == 2, "Edit distance counts letter changes.");
+    }
+
+    private static void testEspnRowsBecomeSeasonAndWeeklyStats() {
+        String receiver = "{\"id\":4241478,\"player\":{\"id\":4241478,\"fullName\":\"Test Receiver\","
+                + "\"defaultPositionId\":3,\"proTeamId\":8,\"stats\":["
+                + "{\"seasonId\":2026,\"scoringPeriodId\":1,\"statSourceId\":0,\"statSplitTypeId\":1,"
+                + "\"appliedTotal\":20.5,\"stats\":{\"53\":6,\"58\":9,\"43\":1}},"
+                + "{\"seasonId\":2026,\"scoringPeriodId\":2,\"statSourceId\":0,\"statSplitTypeId\":1,"
+                + "\"appliedTotal\":0,\"stats\":{}},"
+                + "{\"seasonId\":2026,\"scoringPeriodId\":3,\"statSourceId\":0,\"statSplitTypeId\":1,"
+                + "\"appliedTotal\":11.0,\"stats\":{\"53\":4,\"58\":7}},"
+                + "{\"seasonId\":2026,\"scoringPeriodId\":3,\"statSourceId\":1,\"statSplitTypeId\":1,"
+                + "\"appliedTotal\":15.0,\"stats\":{\"53\":5}},"
+                + "{\"seasonId\":2025,\"scoringPeriodId\":3,\"statSourceId\":0,\"statSplitTypeId\":1,"
+                + "\"appliedTotal\":30.0,\"stats\":{\"53\":9}},"
+                + "{\"seasonId\":2026,\"scoringPeriodId\":0,\"statSourceId\":0,\"statSplitTypeId\":0,"
+                + "\"appliedTotal\":31.5,\"stats\":{\"53\":10}}]}}";
+        String defense = "{\"id\":-16008,\"player\":{\"id\":-16008,\"fullName\":\"Lions D/ST\","
+                + "\"defaultPositionId\":16,\"proTeamId\":8,\"stats\":[{\"seasonId\":2026,\"scoringPeriodId\":1,"
+                + "\"statSourceId\":0,\"statSplitTypeId\":1,\"appliedTotal\":12,\"stats\":{\"99\":4,\"95\":2}}]}}";
+        String stranger = "{\"id\":99,\"player\":{\"id\":99,\"fullName\":\"Nobody Known\","
+                + "\"defaultPositionId\":2,\"proTeamId\":8,\"stats\":[]}}";
+        PlayerMatcher matcher = new PlayerMatcher();
+        matcher.add("sleeper-wr", "4241478", "Test Receiver", "WR", "DET");
+        matcher.add("DET", "", "Detroit Lions", "DEF", "DET");
+        EspnFeed.Result result = new EspnFeed.Result();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String element : List.of(receiver, defense, stranger, receiver)) {
+            EspnFeed.addPlayer(JsonParser.parse(element), "2026", 3, matcher, seen, result);
+        }
+        require(result.getEspnPlayers() == 3 && result.getMatched() == 2 && result.getUnmatched() == 1,
+                "Two ESPN players should match, one shouldn't, and repeats are ignored.");
+        Map<String, Object> season = result.seasonStats.get("sleeper-wr");
+        require((Double) season.get("gms_active") == 2.0,
+                "Only this season's real results count, and an empty week means he didn't play.");
+        require((Double) season.get("pts_ppr") == 31.5 && (Double) season.get("rec") == 10.0,
+                "ESPN's fantasy points are PPR; projections and last season are left out.");
+        require((Double) season.get("pts_std") == 21.5 && (Double) season.get("pts_half_ppr") == 26.5,
+                "Standard and half PPR come from taking receptions back out.");
+        require((Double) season.get("rec_tgt") == 16.0 && (Double) season.get("rec_td") == 1.0,
+                "ESPN stat IDs become the app's stat names.");
+        WeeklyLog log = result.weeklyLogs.get("sleeper-wr");
+        require(log.getGamesPlayed() == 2 && !log.playedWeek(2) && log.getPoints(1, ScoringFormat.STANDARD) == 14.5,
+                "The weekly log should skip the empty week and store each format.");
+        require((Double) result.recentStats.get("sleeper-wr").get("games") == 2.0,
+                "Recent form should count the last three completed weeks.");
+        Map<String, Object> defenseStats = result.seasonStats.get("DET");
+        require((Double) defenseStats.get("sack") == 4.0 && (Double) defenseStats.get("pts_ppr") == 12.0,
+                "A D/ST should match the Sleeper defense for its team.");
+    }
+
+    private static void testPlayerMatcherFindsSleeperIds() {
+        PlayerMatcher matcher = new PlayerMatcher();
+        matcher.add("100", "555", "Ja'Marr Chase", "WR", "CIN");
+        matcher.add("200", "", "Marvin Harrison Jr.", "WR", "ARI");
+        matcher.add("300", "", "Josh Allen", "QB", "BUF");
+        matcher.add("301", "", "Josh Allen", "QB", "JAX");
+        matcher.add("BUF", "", "Buffalo Bills", "DEF", "BUF");
+        require("100".equals(matcher.match("555", "Somebody Else", "WR", "CIN")), "ESPN ID wins when Sleeper has it.");
+        require("100".equals(matcher.match("1", "JaMarr Chase", "WR", "CIN")), "Punctuation shouldn't matter.");
+        require("200".equals(matcher.match("2", "Marvin Harrison", "WR", "ARI")), "Jr. shouldn't matter.");
+        require("300".equals(matcher.match("3", "Josh Allen", "QB", "BUF")), "The team breaks a name tie.");
+        require(matcher.match("4", "Josh Allen", "QB", "MIA") == null, "An unbreakable tie isn't guessed.");
+        require(matcher.match("5", "Josh Allen", "RB", "BUF") == null, "The position has to match too.");
+        require("BUF".equals(matcher.match("-16002", "Bills D/ST", "DEF", "BUF")), "Defenses match by team.");
+    }
+
+    private static void testStreamingArrayItems() {
+        List<Object> items = new java.util.ArrayList<>();
+        JsonParser.forEachArrayItem("{\"meta\":{\"a\":[1,2]},\"players\":[{\"x\":1},{\"x\":2}],\"z\":3}",
+                "players", items::add);
+        require(items.size() == 2, "Each player should be handed over once, and other fields skipped.");
+    }
+
+    private static void testStatsSourceAndSnapshots() {
+        require(StatsSource.from("ESPN") == StatsSource.ESPN && StatsSource.from("espn") == StatsSource.ESPN,
+                "espn in any case means ESPN.");
+        require(StatsSource.from(null) == StatsSource.SLEEPER && StatsSource.from("yahoo") == StatsSource.SLEEPER,
+                "Anything else means Sleeper.");
+        Player top = formPlayer("top", "WR", "", 18, 18);
+        Player next = formPlayer("next", "WR", "", 12, 12);
+        PlayerSnapshot snapshot = new PlayerSnapshot(StatsSource.ESPN, List.of(next, top), List.of(), false);
+        require(top.getPositionRank(ScoringFormat.PPR) == 1 && next.getPositionRank(ScoringFormat.PPR) == 2,
+                "A snapshot should give each player his own position rank.");
+        require(snapshot.findPlayer("next") == next && snapshot.getSource() == StatsSource.ESPN,
+                "A snapshot should find its own players.");
+        PlayerDatabase database = new PlayerDatabase();
+        require(database.snapshot(StatsSource.ESPN).getSource() == StatsSource.SLEEPER,
+                "Until ESPN loads, asking for ESPN falls back to Sleeper.");
     }
 
     private static void require(boolean condition, String message) {

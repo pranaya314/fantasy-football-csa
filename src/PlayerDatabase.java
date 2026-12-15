@@ -30,21 +30,19 @@ public final class PlayerDatabase {
     private static final int REGULAR_SEASON_WEEKS = 18;
     private static final int RECENT_WEEKS = 3;
     private static final List<String> POSITIONS = List.of("QB", "RB", "WR", "TE", "K", "DEF");
-    private volatile ArrayList<Player> players = new ArrayList<>();
-    private volatile ArrayList<WaiverTarget> waiverTargets = new ArrayList<>();
-    private volatile boolean trendingAvailable = false;
+    private volatile PlayerSnapshot sleeper;
+    /** ESPN's version of the players, or null until ESPN stats have loaded once. */
+    private volatile PlayerSnapshot espn;
+    private volatile String espnNote = "ESPN stats load with the live data.";
     private volatile String season = resolveSeason();
     private volatile int currentWeek = 1;
     private volatile String source = "Loading";
     private volatile String dataNote = "Loading live NFL data.";
     private volatile boolean loading = true;
-    /** positionRanks.get(format).get(playerId) = 1 for the best player at that position. */
-    private volatile Map<ScoringFormat, Map<String, Integer>> positionRanks = new EnumMap<>(ScoringFormat.class);
     private volatile Matchups matchups = Matchups.empty(1);
 
     public PlayerDatabase() {
-        players = createSamplePlayers();
-        positionRanks = rankByPosition(players);
+        sleeper = new PlayerSnapshot(StatsSource.SLEEPER, createSamplePlayers(), List.of(), false);
         source = "Sample fallback";
         dataNote = "Loading live NFL data. Showing sample players while the feed loads.";
     }
@@ -58,6 +56,9 @@ public final class PlayerDatabase {
         int week = 1;
         String loadedSource = "Sleeper";
         String note = "Live player and season stats from Sleeper.";
+        String playerPayload = null;
+        Object trendingJson = null;
+        int lastCompletedWeek = 0;
         try {
             Map<String, Object> state = object(fetchJson(SLEEPER_API + "/state/nfl"));
             if (state.get("season") != null) {
@@ -67,30 +68,31 @@ public final class PlayerDatabase {
 
             Map<String, Object> seasonStats = object(fetchJson(
                     SLEEPER_API + "/stats/nfl/regular/" + loadedSeason));
-            int lastCompletedWeek = Math.min(REGULAR_SEASON_WEEKS, week - 1);
+            lastCompletedWeek = Math.min(REGULAR_SEASON_WEEKS, week - 1);
             Map<String, WeeklyLog> weeklyLogs = new HashMap<>();
             Map<String, double[]> allowedTotals = new HashMap<>();
             Map<String, Integer> allowedGames = new HashMap<>();
             Map<String, Map<String, Object>> recentStats = loadWeeklyStats(
                     loadedSeason, lastCompletedWeek, weeklyLogs, allowedTotals, allowedGames);
             loadedMatchups = loadMatchups(loadedSeason, week, allowedTotals, allowedGames);
-            String playerPayload = fetchJsonText(SLEEPER_API + "/players/nfl");
-            loadedPlayers.addAll(buildPlayers(playerPayload, seasonStats, recentStats));
+            playerPayload = fetchJsonText(SLEEPER_API + "/players/nfl");
+            loadedPlayers.addAll(buildPlayers(playerPayload, seasonStats, recentStats, null));
             for (Player player : loadedPlayers) {
                 player.setWeeklyLog(weeklyLogs.getOrDefault(
                         player.getId(), new WeeklyLog(lastCompletedWeek)));
             }
             // Trending adds are a bonus: if they fail, keep the player board anyway.
             try {
-                loadedTargets = buildWaiverTargets(fetchJson(SLEEPER_API
-                        + "/players/nfl/trending/add?lookback_hours=" + TRENDING_LOOKBACK_HOURS
-                        + "&limit=" + TRENDING_LIMIT), loadedPlayers);
+                trendingJson = fetchJson(SLEEPER_API + "/players/nfl/trending/add?lookback_hours="
+                        + TRENDING_LOOKBACK_HOURS + "&limit=" + TRENDING_LIMIT);
+                loadedTargets = buildWaiverTargets(trendingJson, loadedPlayers);
                 loadedTrending = true;
             } catch (Exception trendingException) {
+                trendingJson = null;
                 System.err.println("Trending adds unavailable: " + trendingException.getMessage());
             }
         } catch (Exception exception) {
-            if (!players.isEmpty() && source.equals("Sleeper")) {
+            if (source.equals("Sleeper")) {
                 dataNote = "Live refresh failed; showing the last successful player feed.";
                 System.err.println("Live NFL data refresh failed: " + exception.getMessage());
                 loading = false;
@@ -103,11 +105,13 @@ public final class PlayerDatabase {
         }
 
         Collections.sort(loadedPlayers);
-        positionRanks = rankByPosition(loadedPlayers);
+        PlayerSnapshot loadedSleeper = new PlayerSnapshot(
+                StatsSource.SLEEPER, loadedPlayers, loadedTargets, loadedTrending);
+        if (playerPayload != null) {
+            refreshEspn(playerPayload, loadedSeason, lastCompletedWeek, trendingJson);
+        }
         matchups = loadedMatchups != null ? loadedMatchups : Matchups.empty(week);
-        players = loadedPlayers;
-        waiverTargets = loadedTargets;
-        trendingAvailable = loadedTrending;
+        sleeper = loadedSleeper;
         season = loadedSeason;
         currentWeek = week;
         source = loadedSource;
@@ -115,34 +119,51 @@ public final class PlayerDatabase {
         loading = false;
     }
 
+    /**
+     * Builds ESPN's version of the players: the same people (matched to Sleeper IDs) with ESPN's
+     * stats and fantasy points. If ESPN can't be reached, the last ESPN stats are kept, or Sleeper's
+     * stats are shown with a note saying so.
+     */
+    private void refreshEspn(String playerPayload, String loadedSeason, int lastCompletedWeek, Object trendingJson) {
+        try {
+            EspnFeed.Result result = EspnFeed.load(loadedSeason, lastCompletedWeek, buildMatcher(playerPayload));
+            ArrayList<Player> espnPlayers = buildPlayers(
+                    playerPayload, result.seasonStats, result.recentStats, result.seasonStats.keySet());
+            for (Player player : espnPlayers) {
+                player.setWeeklyLog(result.weeklyLogs.getOrDefault(player.getId(), new WeeklyLog(lastCompletedWeek)));
+            }
+            Collections.sort(espnPlayers);
+            List<WaiverTarget> targets = trendingJson == null ? List.of() : buildWaiverTargets(trendingJson, espnPlayers);
+            espn = new PlayerSnapshot(StatsSource.ESPN, espnPlayers, targets, trendingJson != null);
+            espnNote = "ESPN stats and fantasy points (ESPN scoring) for " + espnPlayers.size()
+                    + " players: ESPN's " + EspnFeed.TOP_PLAYERS + " most-rostered players plus every kicker and defense.";
+            System.out.println("ESPN stats loaded: " + result.getEspnPlayers() + " ESPN players, "
+                    + result.getMatched() + " matched, " + result.getUnmatched() + " unmatched.");
+        } catch (Exception exception) {
+            System.err.println("ESPN stats unavailable: " + exception.getMessage());
+            espnNote = espn != null
+                    ? "ESPN refresh failed; showing the last ESPN stats."
+                    : "ESPN stats couldn't be loaded, so Sleeper's stats are showing.";
+        }
+    }
+
+    /** The players to use for a stats source. Falls back to Sleeper until ESPN has loaded. */
+    public PlayerSnapshot snapshot(StatsSource requested) {
+        PlayerSnapshot espnSnapshot = espn;
+        return requested == StatsSource.ESPN && espnSnapshot != null ? espnSnapshot : sleeper;
+    }
+
+    /** A sentence for the website about which stats are showing. */
+    public String getStatsNote(StatsSource requested) {
+        return requested == StatsSource.ESPN ? espnNote : "Stats and fantasy points from Sleeper.";
+    }
+
     public List<Player> getPlayers(String position, String search, ScoringFormat format, int limit) {
-        ArrayList<Player> matches = new ArrayList<>();
-        String normalizedPosition = position == null ? "ALL" : position.toUpperCase(Locale.ROOT);
-        String query = search == null ? "" : search.trim();
-        Map<String, Integer> matchScores = new HashMap<>();
-        for (Player player : players) {
-            boolean positionMatch = normalizedPosition.equals("ALL")
-                    || normalizedPosition.equals(player.getPosition());
-            if (!positionMatch) {
-                continue;
-            }
-            int score = query.isEmpty() ? 1 : NameSearch.score(player.getName(), player.getTeam(), query);
-            if (score > 0) {
-                matches.add(player);
-                matchScores.put(player.getId(), score);
-            }
-        }
-        // Closer name matches first (exact before typo), then higher ratings.
-        matches.sort(Comparator.comparingInt((Player player) -> matchScores.get(player.getId()))
-                .thenComparingDouble(player -> player.getRating(format)).reversed());
-        if (limit > 0 && matches.size() > limit) {
-            return new ArrayList<>(matches.subList(0, limit));
-        }
-        return matches;
+        return sleeper.getPlayers(position, search, format, limit);
     }
 
     public Player findPlayer(String id) {
-        return findPlayer(players, id);
+        return sleeper.findPlayer(id);
     }
 
     /** Linear search through a list of players by Sleeper ID. */
@@ -195,12 +216,11 @@ public final class PlayerDatabase {
 
     /** 1 = best at the player's position in this scoring format; 0 = unranked (no games yet). */
     public int getPositionRank(Player player, ScoringFormat format) {
-        Map<String, Integer> ranks = positionRanks.get(format);
-        return ranks == null ? 0 : ranks.getOrDefault(player.getId(), 0);
+        return sleeper.getPositionRanks(format).getOrDefault(player.getId(), 0);
     }
 
     public Map<String, Integer> getPositionRanks(ScoringFormat format) {
-        return positionRanks.getOrDefault(format, Collections.emptyMap());
+        return sleeper.getPositionRanks(format);
     }
 
     /**
@@ -230,11 +250,11 @@ public final class PlayerDatabase {
 
     /** Trending pickups, most added first. Empty until live data has loaded. */
     public List<WaiverTarget> getWaiverTargets() {
-        return new ArrayList<>(waiverTargets);
+        return sleeper.getWaiverTargets();
     }
 
     public boolean isTrendingAvailable() {
-        return trendingAvailable;
+        return sleeper.isTrendingAvailable();
     }
 
     /**
@@ -257,12 +277,34 @@ public final class PlayerDatabase {
         return targets;
     }
 
+    /** Records every fantasy-relevant Sleeper player so ESPN players can be matched to them. */
+    static PlayerMatcher buildMatcher(String playerPayload) {
+        PlayerMatcher matcher = new PlayerMatcher();
+        JsonParser.forEachObjectEntry(playerPayload, (playerId, value) -> {
+            Map<String, Object> data = object(value);
+            String position = text(data.get("position"), "");
+            if (!POSITIONS.contains(position)) {
+                return;
+            }
+            String name = text(data.get("full_name"), "");
+            if (name.isEmpty()) {
+                name = (text(data.get("first_name"), "") + " " + text(data.get("last_name"), "")).trim();
+            }
+            Object espnId = data.get("espn_id");
+            String espnText = espnId == null ? "" : espnId instanceof Double number
+                    ? String.valueOf(number.longValue()) : String.valueOf(espnId).trim();
+            matcher.add(playerId, espnText, name, position,
+                    text(data.get("team"), position.equals("DEF") ? playerId : "FA"));
+        });
+        return matcher;
+    }
+
     public List<Player> getPlayers() {
-        return new ArrayList<>(players);
+        return sleeper.getPlayers();
     }
 
     public int size() {
-        return players.size();
+        return sleeper.size();
     }
 
     public String getSeason() {
@@ -352,10 +394,15 @@ public final class PlayerDatabase {
         return recentTotals;
     }
 
+    /**
+     * Builds Player objects from Sleeper's player list and a set of stats keyed by Sleeper ID.
+     * With onlyIds, only those players are included (ESPN covers fewer players than Sleeper).
+     */
     private static ArrayList<Player> buildPlayers(
             String playerPayload,
-            Map<String, Object> seasonStats,
-            Map<String, Map<String, Object>> recentStats) {
+            Map<String, ?> seasonStats,
+            Map<String, Map<String, Object>> recentStats,
+            Set<String> onlyIds) {
         ArrayList<Player> result = new ArrayList<>();
         JsonParser.forEachObjectEntry(playerPayload, (playerId, playerValue) -> {
             Map<String, Object> data = object(playerValue);
@@ -364,7 +411,7 @@ public final class PlayerDatabase {
             boolean active = position.equals("DEF")
                     ? !Boolean.FALSE.equals(data.get("active"))
                     : Boolean.TRUE.equals(data.get("active"));
-            if (!active || !POSITIONS.contains(position)) {
+            if (!active || !POSITIONS.contains(position) || (onlyIds != null && !onlyIds.contains(playerId))) {
                 return;
             }
             Map<String, Object> stats = object(seasonStats.get(playerId));
@@ -511,12 +558,20 @@ public final class PlayerDatabase {
     }
 
     private static String fetchJsonText(String address) throws Exception {
+        return fetchJsonText(address, Map.of());
+    }
+
+    /** Downloads a URL as text, with any extra request headers (ESPN needs X-Fantasy-Filter). */
+    static String fetchJsonText(String address, Map<String, String> headers) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) URI.create(address).toURL().openConnection();
         connection.setRequestMethod("GET");
         connection.setConnectTimeout(12000);
-        connection.setReadTimeout(20000);
+        connection.setReadTimeout(30000);
         connection.setRequestProperty("User-Agent", "FantasyFootballRookieRater/1.0");
         connection.setRequestProperty("Accept", "application/json");
+        for (Map.Entry<String, String> header : headers.entrySet()) {
+            connection.setRequestProperty(header.getKey(), header.getValue());
+        }
         try {
             int status = connection.getResponseCode();
             InputStream stream = status >= 200 && status < 300
@@ -538,7 +593,7 @@ public final class PlayerDatabase {
         }
     }
 
-    private static Map<String, Object> object(Object value) {
+    static Map<String, Object> object(Object value) {
         if (value instanceof Map<?, ?> map) {
             Map<String, Object> result = new LinkedHashMap<>();
             for (Map.Entry<?, ?> entry : map.entrySet()) {
@@ -549,11 +604,11 @@ public final class PlayerDatabase {
         return Collections.emptyMap();
     }
 
-    private static String text(Object value, String fallback) {
+    static String text(Object value, String fallback) {
         return value == null ? fallback : String.valueOf(value);
     }
 
-    private static double number(Object value, double fallback) {
+    static double number(Object value, double fallback) {
         return value instanceof Number number ? number.doubleValue() : fallback;
     }
 

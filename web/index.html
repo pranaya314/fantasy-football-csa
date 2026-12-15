@@ -162,6 +162,13 @@
         .value-bar { height:14px; border-radius:0 4px 4px 0; background:#d1258f; min-width:2px; }
         .value-bar-track { background:#1b2436; border-radius:0 4px 4px 0; }
         .value-bars b { font-variant-numeric:tabular-nums; }
+        .stats-switch { display:inline-flex; align-items:center; gap:2px; padding:3px; border:1px solid var(--line); border-radius:999px; background:#0d1420; }
+        .stats-option { border:0; background:transparent; color:#bac6d6; border-radius:999px; padding:.28rem .75rem; font-size:.78rem; font-weight:800; }
+        .stats-option[aria-pressed="true"] { background:var(--green); color:#06120d; }
+        .stats-option:hover:not([aria-pressed="true"]), .stats-option:focus-visible { color:#fff; background:#1b2436; }
+        .stats-note { display:inline-flex; align-items:flex-start; gap:.45rem; color:#c2cddd; font-size:.82rem; background:rgba(13,20,32,.7); border:1px solid var(--line); border-radius:10px; padding:.45rem .7rem; }
+        .stats-note.warning { border-color:rgba(245,158,11,.55); color:#fcd34d; }
+        .stats-note:empty { display:none; }
         .rank-chip { display:inline-block; margin-left:.35rem; padding:.05rem .4rem; border-radius:6px; background:rgba(255,255,255,.12); color:#fff; font-size:.66rem; font-weight:800; letter-spacing:.02em; vertical-align:1px; }
         .roster-chip { display:inline-flex; align-items:center; gap:.45rem; background:#0c121d; border:1px solid var(--line); border-radius:999px; padding:.25rem .3rem .25rem .7rem; font-size:.78rem; }
         .roster-chip button { border:0; background:transparent; color:var(--muted); padding:0 .35rem; }
@@ -204,7 +211,12 @@
     <div class="container py-1">
         <a class="navbar-brand fw-bold" href="#"><i class="bi bi-activity brand-mark me-2"></i>ROOKIE<span class="brand-mark">RATER</span></a>
         <div class="d-flex align-items-center gap-2 ms-auto">
-            <span class="market-label d-none d-sm-inline">LIVE PLAYER MARKET</span>
+            <div class="stats-switch" role="group" aria-label="Where stats come from" title="Where stats and fantasy points come from">
+                <span class="market-label d-none d-md-inline me-1">STATS</span>
+                <button type="button" class="stats-option" data-stats="sleeper" aria-pressed="true">Sleeper</button>
+                <button type="button" class="stats-option" data-stats="espn" aria-pressed="false">ESPN</button>
+            </div>
+            <span class="market-label d-none d-lg-inline">LIVE PLAYER MARKET</span>
             <span class="badge rounded-pill text-bg-success" id="connection"><i class="bi bi-broadcast me-1"></i>CONNECTING</span>
         </div>
     </div>
@@ -220,6 +232,7 @@
                 <div class="eyebrow mb-2"><i class="bi bi-lightning-charge-fill brand-mark me-1"></i>Fantasy football intelligence</div>
                 <h1>Know the player.<br><span>Make the move.</span></h1>
                 <p class="hero-copy mt-3 mb-0">One clear rating, a plain-English scout read, and the signal behind the swing. Start simple; dig into the numbers when you’re ready.</p>
+                <div class="stats-note mt-3" id="stats-note" role="status"></div>
             </div>
             <div class="col-lg-4 d-flex flex-wrap gap-2 justify-content-lg-end">
                 <span class="stat-chip"><i class="bi bi-people me-1"></i><b id="player-count">—</b> players</span>
@@ -520,6 +533,20 @@
         set(key, value) { try { window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* not saved */ } }
     };
     // Full PPR is the default; remember whichever format the person picks.
+    // Where stats come from: Sleeper (default) or ESPN. Remembered in this browser.
+    const statsSource = { value: store.get("rookieRater.stats", "sleeper") === "espn" ? "espn" : "sleeper" };
+    /** Every API call goes through here, so the scoring format and stats source always go along. */
+    const apiUrl = (path, params = {}) => {
+        const query = new URLSearchParams(params);
+        if (!query.has("format")) query.set("format", $("#format").value);
+        query.set("stats", statsSource.value);
+        return `${path}?${query}`;
+    };
+    function showStatsChoice() {
+        document.querySelectorAll("[data-stats]").forEach((button) =>
+            button.setAttribute("aria-pressed", String(button.dataset.stats === statsSource.value)));
+    }
+    showStatsChoice();
     const savedFormat = store.get("rookieRater.format", "PPR");
     if ([...$("#format").options].some((option) => option.value === savedFormat)) $("#format").value = savedFormat;
     $("#format").addEventListener("change", () => store.set("rookieRater.format", $("#format").value));
@@ -539,7 +566,7 @@
             $("#player-grid").innerHTML = '<div class="loading col-12"><div class="spinner-border spinner-border-sm text-success"></div></div>';
         }
         try {
-            const response = await fetch(`/api/players?${query}`);
+            const response = await fetch(apiUrl("/api/players", query));
             if (!response.ok) throw new Error(`Player feed returned HTTP ${response.status}`);
             const data = await response.json();
             state.players = data.players || [];
@@ -556,6 +583,10 @@
                 ? '<span class="spinner-border spinner-border-sm me-1"></span>LOADING'
                 : '<i class="bi bi-exclamation-circle me-1"></i>SAMPLE';
             $("#data-note").textContent = data.note;
+            // Say which stats are showing, and warn if ESPN was asked for but isn't available yet.
+            const fellBack = data.requestedStats === "ESPN" && data.stats !== "ESPN";
+            $("#stats-note").className = `stats-note mt-3${fellBack ? " warning" : ""}`;
+            $("#stats-note").innerHTML = `<i class="bi ${fellBack ? "bi-exclamation-triangle" : "bi-info-circle"}"></i><span>${esc(data.statsNote || "")}</span>`;
             renderTicker(state.players);
             populateComparison();
             renderPlayers();
@@ -707,7 +738,7 @@
     async function refreshWaivers() {
         const query = new URLSearchParams({ format: $("#format").value });
         try {
-            const response = await fetch(`/api/waivers?${query}`);
+            const response = await fetch(apiUrl("/api/waivers", query));
             if (!response.ok) throw new Error(`Waiver feed returned HTTP ${response.status}`);
             state.waivers = await response.json();
             indexPlayers((state.waivers.targets || []).map((target) => target.player));
@@ -820,7 +851,7 @@
         const request = ++lineupRequest;
         const query = new URLSearchParams({ ids: roster.join(","), format: $("#format").value });
         try {
-            const response = await fetch(`/api/lineup?${query}`);
+            const response = await fetch(apiUrl("/api/lineup", query));
             const data = await response.json();
             if (request !== lineupRequest) return;
             if (!response.ok) throw new Error(data.error || `Lineup check returned HTTP ${response.status}`);
@@ -877,7 +908,7 @@
 
     async function refreshWeeklyCalls() {
         try {
-            const response = await fetch(`/api/startsit?${new URLSearchParams({ format: $("#format").value, limit: "40" })}`);
+            const response = await fetch(apiUrl("/api/startsit", new URLSearchParams({ format: $("#format").value, limit: "40" })));
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || `Start list returned HTTP ${response.status}`);
             $("#startsit-week").textContent = data.week;
@@ -933,7 +964,7 @@
         if (!id) return;
         $("#advice-result").innerHTML = '<div class="loading" style="min-height:90px"><div class="spinner-border spinner-border-sm text-success"></div></div>';
         try {
-            const response = await fetch(`/api/advice?${new URLSearchParams({ id, format: $("#format").value })}`);
+            const response = await fetch(apiUrl("/api/advice", new URLSearchParams({ id, format: $("#format").value })));
             const data = await response.json();
             if (adviceId !== id) return;
             if (!response.ok) throw new Error(data.error || `Advice returned HTTP ${response.status}`);
@@ -971,7 +1002,7 @@
             const text = input.value.trim();
             if (text.length < 2) { results.classList.add("d-none"); return; }
             try {
-                const response = await fetch(`/api/players?${new URLSearchParams({ q: text, limit: "8", format: $("#format").value })}`);
+                const response = await fetch(apiUrl("/api/players", new URLSearchParams({ q: text, limit: "8", format: $("#format").value })));
                 const data = await response.json();
                 if (input.value.trim() !== text) return;
                 indexPlayers(data.players || []);
@@ -1026,7 +1057,7 @@
             const text = input.value.trim();
             if (text.length < 2) { results.classList.add("d-none"); return; }
             try {
-                const response = await fetch(`/api/players?${new URLSearchParams({ q: text, limit: "8", format: $("#format").value })}`);
+                const response = await fetch(apiUrl("/api/players", new URLSearchParams({ q: text, limit: "8", format: $("#format").value })));
                 const data = await response.json();
                 if (input.value.trim() !== text) return;
                 indexPlayers(data.players || []);
@@ -1102,7 +1133,7 @@
         const request = ++tradeRequest;
         const query = new URLSearchParams({ give: trade.give.join(","), get: trade.get.join(","), format: $("#format").value });
         try {
-            const response = await fetch(`/api/trade?${query}`);
+            const response = await fetch(apiUrl("/api/trade", query));
             const data = await response.json();
             if (request !== tradeRequest) return;
             if (!response.ok) throw new Error(data.error || `Trade check returned HTTP ${response.status}`);
@@ -1178,7 +1209,7 @@
         }
         const query = new URLSearchParams({ q: text, limit: "8", format: $("#format").value });
         try {
-            const response = await fetch(`/api/players?${query}`);
+            const response = await fetch(apiUrl("/api/players", query));
             const data = await response.json();
             if (input.value.trim() !== text) return;
             indexPlayers(data.players || []);
@@ -1459,7 +1490,7 @@
             return;
         }
         const query = new URLSearchParams({ a, b, format: $("#format").value });
-        const response = await fetch(`/api/compare?${query}`);
+        const response = await fetch(apiUrl("/api/compare", query));
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Unable to compare players.");
         $("#compare-result").innerHTML = result.players.map((player) => `
@@ -1500,6 +1531,15 @@
     });
     document.querySelectorAll("[data-view]").forEach((tab) => {
         tab.addEventListener("click", () => setView(tab.dataset.view));
+    });
+    document.querySelectorAll("[data-stats]").forEach((button) => {
+        button.addEventListener("click", () => {
+            if (statsSource.value === button.dataset.stats) return;
+            statsSource.value = button.dataset.stats;
+            store.set("rookieRater.stats", statsSource.value);
+            showStatsChoice();
+            refreshPlayers();  // also reloads the waiver wire, trade, or start/sit tab if it's open
+        });
     });
     $("#load-more").addEventListener("click", () => { state.page++; renderPlayers(); });
     $("#compare-button").addEventListener("click", () => comparePlayers().catch((error) => {
