@@ -507,6 +507,7 @@ public class Main {
                 .append("\"ceilingRating\":").append(number(player.getCeilingRating(format))).append(',')
                 .append("\"volatilityScore\":").append(number(player.getVolatilityScore())).append(',')
                 .append("\"seasonPPG\":").append(number(player.getSeasonPpg(format))).append(',')
+                .append("\"seasonPoints\":").append(String.format(Locale.US, "%.2f", player.getSeasonPoints(format))).append(',')
                 .append("\"recentPointsPerGame\":").append(number(player.getRecentPpg(format))).append(',')
                 .append("\"recentDataAvailable\":").append(player.hasRecentData()).append(',')
                 .append("\"momentumDifference\":").append(number(player.getMomentumDifference(format))).append(',')

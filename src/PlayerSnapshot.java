@@ -24,64 +24,29 @@ public final class PlayerSnapshot {
     }
 
     /**
-     * @param espnRanks   ESPN's own season position ranks (its PPR rank), or null to rank by the
-     *                    app's rating (Sleeper)
+     * @param espnRanks   ESPN's season position ranks for each scoring format (its Scoring Leaders
+     *                    order), or null to rank by the app's rating (Sleeper)
      * @param expertRanks ESPN experts' consensus average rank for this week, {PPR, STANDARD}, or null
      */
     public PlayerSnapshot(StatsSource source, List<Player> players, List<WaiverTarget> waiverTargets,
-            boolean trendingAvailable, Map<String, Integer> espnRanks, Map<String, double[]> expertRanks) {
+            boolean trendingAvailable, Map<ScoringFormat, Map<String, Integer>> espnRanks,
+            Map<String, double[]> expertRanks) {
         this.source = source;
         this.players = Collections.unmodifiableList(new ArrayList<>(players));
         this.positionRanks = espnRanks == null
                 ? PlayerDatabase.rankByPosition(this.players)
-                : rankLikeEspn(this.players, espnRanks);
+                : espnRanks;
         if (expertRanks != null) {
             setExpertRanks(this.players, expertRanks);
         }
         this.waiverTargets = Collections.unmodifiableList(new ArrayList<>(waiverTargets));
         this.trendingAvailable = trendingAvailable;
-        // Each player remembers his own rank so it can be sent with him.
+        // Each player remembers his own rank so it can be sent with him. 0 means unranked.
         for (Player player : this.players) {
             for (ScoringFormat format : ScoringFormat.values()) {
-                player.setPositionRank(format, positionRanks.get(format).getOrDefault(player.getId(), 0));
+                player.setPositionRank(format, getPositionRanks(format).getOrDefault(player.getId(), 0));
             }
         }
-    }
-
-    /**
-     * Ranks players the way ESPN does: by total fantasy points at each position. In full PPR,
-     * ESPN's scoring, each player gets ESPN's own rank number wherever ESPN provides one.
-     */
-    static Map<ScoringFormat, Map<String, Integer>> rankLikeEspn(List<Player> playerList, Map<String, Integer> espnRanks) {
-        Map<ScoringFormat, Map<String, Integer>> result = new java.util.EnumMap<>(ScoringFormat.class);
-        for (ScoringFormat format : ScoringFormat.values()) {
-            ArrayList<Player> played = new ArrayList<>();
-            for (Player player : playerList) {
-                if (player.getGames() > 0.0) {
-                    played.add(player);
-                }
-            }
-            played.sort(Comparator.comparingDouble((Player player) -> totalPoints(player, format)).reversed());
-            Map<String, Integer> ranks = new HashMap<>();
-            Map<String, Integer> counts = new HashMap<>();
-            for (Player player : played) {
-                ranks.put(player.getId(), counts.merge(player.getPosition(), 1, Integer::sum));
-            }
-            if (format == ScoringFormat.PPR || format == ScoringFormat.FULL_PPR) {
-                for (Player player : playerList) {
-                    Integer espnRank = espnRanks.get(player.getId());
-                    if (espnRank != null && espnRank > 0) {
-                        ranks.put(player.getId(), espnRank);
-                    }
-                }
-            }
-            result.put(format, ranks);
-        }
-        return result;
-    }
-
-    private static double totalPoints(Player player, ScoringFormat format) {
-        return player.getSeasonPointsPerGame(format) * player.getGames();
     }
 
     /**

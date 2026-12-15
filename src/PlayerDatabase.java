@@ -128,14 +128,15 @@ public final class PlayerDatabase {
             ArrayList<Player> espnPlayers = buildPlayers(
                     playerPayload, result.seasonStats, result.recentStats, null);
             for (Player player : espnPlayers) {
-                player.setWeeklyLog(result.weeklyLogs.getOrDefault(player.getId(), new WeeklyLog(lastCompletedWeek)));
+                player.setWeeklyLog(result.weeklyLogs.getOrDefault(player.getId(), new WeeklyLog(result.getWeeks())));
             }
             Collections.sort(espnPlayers);
             List<WaiverTarget> targets = trendingJson == null ? List.of() : buildWaiverTargets(trendingJson, espnPlayers);
             espn = new PlayerSnapshot(StatsSource.ESPN, espnPlayers, targets, trendingJson != null,
-                    result.espnRanks, result.expertRanks);
-            espnNote = "ESPN stats, fantasy points (ESPN scoring), and ESPN's own position ranks for all "
-                    + espnPlayers.size() + " active players (" + result.getMatched() + " with ESPN stats)."
+                    result.positionRanks, result.expertRanks);
+            espnNote = "ESPN stats and fantasy points for all " + espnPlayers.size() + " active players ("
+                    + result.getMatched() + " with ESPN stats). Position ranks match ESPN's Scoring Leaders"
+                    + " for each scoring type, counting this week's finished games."
                     + (result.expertRanks.isEmpty() ? "" : " Includes ESPN's expert rankings for this week.");
             System.out.println("ESPN stats loaded: " + result.getEspnPlayers() + " ESPN players, "
                     + result.getMatched() + " matched, " + result.getUnmatched() + " unmatched.");

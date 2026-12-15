@@ -269,6 +269,7 @@
             </div>
             <div class="col-xl-2 col-lg-1" id="sort-col">
                 <select id="sort" class="form-select" aria-label="Sort players">
+                    <option value="rank" selected>Rank</option>
                     <option value="rating">Top rated</option>
                     <option value="momentum">Momentum</option>
                     <option value="ceiling">Ceiling</option>
@@ -414,7 +415,7 @@
     <div class="section-head">
         <div>
             <div class="eyebrow mb-1">The player board</div>
-            <h2 id="board-title">Top-rated players</h2>
+            <h2 id="board-title">Season points leaders</h2>
         </div>
         <div class="d-flex align-items-center gap-2">
             <span class="muted small" id="result-count"></span>
@@ -526,7 +527,7 @@
     })[verdict] || "verdict-bench";
     /** "WR12"-style rank within the player's position for the selected scoring format. */
     const rankChip = (player) => player.positionRank
-        ? `<span class="rank-chip" title="${statsSource.value === "espn" ? "ESPN's position rank" : "Position rank by rating"}: ${player.positionRank} among ${esc(player.position)}s">${esc(player.position)}${player.positionRank}</span>` : "";
+        ? `<span class="rank-chip" title="${statsSource.value === "espn" ? "ESPN's position rank (Scoring Leaders, by season points)" : "Position rank by rating"}: ${player.positionRank} among ${esc(player.position)}s">${esc(player.position)}${player.positionRank}</span>` : "";
     // Browser storage can be unavailable (private mode, blocked cookies), so every use is guarded.
     const store = {
         get(key, fallback) { try { const v = window.localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
@@ -644,7 +645,13 @@
     function visiblePlayers() {
         let players = state.players.filter((player) => !state.rookies || player.rookie);
         const sorting = $("#sort").value;
+        // Ranked players first by position rank (unranked last); with every position showing, by season points,
+        // the way ESPN's Scoring Leaders page lists everyone.
+        const byRank = (a, b) => state.position === "ALL"
+            ? b.seasonPoints - a.seasonPoints
+            : ((a.positionRank || Infinity) - (b.positionRank || Infinity)) || (b.rating - a.rating);
         players.sort((a, b) => {
+            if (sorting === "rank") return byRank(a, b);
             if (sorting === "momentum") return Math.abs(b.momentumDifference) - Math.abs(a.momentumDifference);
             if (sorting === "ceiling") return b.ceilingRating - a.ceilingRating;
             if (sorting === "floor") return b.floorRating - a.floorRating;
@@ -656,8 +663,10 @@
     function renderPlayers() {
         const players = visiblePlayers();
         const shown = players.slice(0, state.page * state.pageSize);
-        $("#board-title").textContent = state.rookies ? "Rookie radar" :
-            state.position === "ALL" ? "Top-rated players" : `${state.position} player board`;
+        const ranked = $("#sort").value === "rank";
+        $("#board-title").textContent = state.rookies ? "Rookie radar"
+            : state.position === "ALL" ? (ranked ? "Season points leaders" : "Top-rated players")
+            : ranked ? `${state.position} rankings` : `${state.position} player board`;
         $("#result-count").textContent = `${shown.length} of ${players.length} players`;
         $("#load-more").classList.toggle("d-none", shown.length >= players.length);
         if (!shown.length) {
@@ -1333,6 +1342,7 @@
         const skill = ["QB", "RB", "WR", "TE"].includes(player.position);
         const tiles = [
             ...(player.expertRank ? [[`${esc(player.position)}${player.expertRank}`, "ESPN experts' rank this week"]] : []),
+            [Number(player.seasonPoints || 0).toFixed(1), statsSource.value === "espn" ? "ESPN season points" : "Season points"],
             [ratingText(player.seasonPPG), "Season points per game"],
             [ratingText(player.recentPointsPerGame), player.recentDataAvailable ? "Last 3 weeks per game" : "Recent weeks unavailable"],
             [countText(hasWeeks ? player.gamesPlayed : player.games), "Games played"],

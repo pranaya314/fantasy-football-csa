@@ -103,13 +103,19 @@ an unavailable or slow Sleeper API does not block Render's health check.
   hurt or on bye.
 - **Two stats sources (Sleeper or ESPN):** `StatsSource` is an enum, and `PlayerDatabase` keeps a
   `PlayerSnapshot` for each. `EspnFeed` reads ESPN's public (undocumented) fantasy API, one
-  request per position (about 1,250 players, most-rostered first), using ESPN's default PPR
-  scoring (including ESPN's own kicker and D/ST scoring). Half PPR and standard come from taking
-  receptions back out. ESPN mode includes every active player (anyone ESPN doesn't list has no
-  ESPN stats), shows ESPN's own position ranks (`ratings["0"].positionalRanking`; for half PPR and
-  standard, players are ranked by total points the way ESPN ranks), and adds ESPN experts'
-  consensus rank for the coming week (`rankings[week]`, `averageRank`). Ranks update with every
-  30-minute refresh. `PlayerMatcher` matches each ESPN player to the Sleeper player by ESPN ID,
+  request per position (every player ESPN lists, about 1,070), using ESPN's default PPR
+  scoring (including ESPN's own kicker and D/ST scoring). Season totals come from ESPN's own
+  season row, so they include games already played this week, just like ESPN. Half PPR and
+  standard come from taking receptions back out, which matches ESPN's "Points Half PPR" and
+  "Points Non-PPR" exactly. ESPN mode includes every active player (anyone ESPN doesn't list has no
+  ESPN stats). Position ranks copy ESPN's Scoring Leaders page for each scoring type
+  (`EspnFeed.rankLikeLeaders`): everyone ESPN lists at that position, sorted by season points,
+  ties going to the player on more ESPN rosters (`ownership.percentOwned`). This was checked
+  against ESPN's own leaderboard for every position and scoring type. (ESPN's
+  `ratings["0"].positionalRanking` isn't used because it lags behind, especially for kickers and
+  defenses.) ESPN mode also adds ESPN experts' consensus rank for the coming week
+  (`rankings[week]`, `averageRank`). Ranks update with every 30-minute refresh. The board's
+  default "Rank" sort lists each position in rank order (and everyone by season points). `PlayerMatcher` matches each ESPN player to the Sleeper player by ESPN ID,
   then by name and position (team breaks ties), and defenses by team, so photos, saved rosters, and
   trades work with either source. The player list, NFL schedule, matchup data, and waiver-wire
   trending adds always come from Sleeper. If ESPN can't be reached, the site shows Sleeper's stats
