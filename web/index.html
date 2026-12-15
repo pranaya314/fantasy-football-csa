@@ -195,6 +195,19 @@
         .lineup-list { display:grid; gap:.55rem; }
         .tab-count { display:inline-block; min-width:1.4rem; margin-left:.25rem; padding:0 .4rem; border-radius:999px; background:rgba(255,255,255,.1); font-size:.72rem; text-align:center; }
         .tab-count:empty { display:none; }
+        .trade-score { display:grid; grid-template-columns:auto minmax(0,1fr); gap:1.25rem; align-items:center; margin-top:1rem; padding-top:.9rem; border-top:1px solid var(--line); }
+        .trade-score-total { text-align:center; min-width:7rem; }
+        .trade-score-total b { font-size:2.4rem; line-height:1; color:#fff; font-variant-numeric:tabular-nums; }
+        .trade-score-total span { color:var(--muted); font-weight:700; }
+        .trade-score-label { color:#d7dfea; font-size:.8rem; font-weight:700; margin-top:.2rem; }
+        .trade-cats { display:grid; gap:.45rem; }
+        .trade-cat { display:grid; grid-template-columns:8.5rem minmax(0,1fr) 7.5rem; gap:.6rem; align-items:center; font-size:.8rem; }
+        .trade-cat-track { position:relative; height:.5rem; background:#0c121d; border-radius:999px; overflow:hidden; }
+        .trade-cat-mid { position:absolute; left:50%; top:0; bottom:0; width:1px; background:rgba(255,255,255,.35); z-index:1; }
+        .trade-cat-bar { height:100%; border-radius:999px; }
+        .trade-cat-bar.good { background:#34d399; } .trade-cat-bar.bad { background:#f87171; } .trade-cat-bar.even { background:#94a3b8; }
+        .trade-cat-lean { text-align:right; font-weight:700; } .trade-cat-lean.good { color:#6ee7b7; } .trade-cat-lean.bad { color:#fca5a5; } .trade-cat-lean.even { color:#cbd5e1; }
+        @media (max-width: 575.98px) { .trade-score { grid-template-columns:1fr; } .trade-cat { grid-template-columns:6.5rem minmax(0,1fr) 6.5rem; } }
         .trade-why { margin-top:1rem; padding-top:.9rem; border-top:1px solid var(--line); }
         .trade-reasons { margin:0; padding-left:1.1rem; display:grid; gap:.4rem; color:#d7dfea; font-size:.88rem; line-height:1.55; }
         .trade-reasons li::marker { color:var(--muted); }
@@ -1720,6 +1733,16 @@
                 <div class="text-end"><div class="trade-change">${sign}${ratingText(data.valueChange)}</div><div class="rating-label">VALUE FOR YOU</div></div>
             </div>
             <div class="value-bars">${bar("You give", data.give.totalValue)}${bar("You get", data.get.totalValue)}</div>
+            ${typeof data.score === "number" ? `<div class="trade-score">
+                <div class="trade-score-total"><b>${Math.round(data.score)}</b><span>/100</span><div class="rating-label mt-1">TRADE SCORE</div><div class="trade-score-label">${esc(data.scoreLabel || "")}</div></div>
+                <div class="trade-cats">${(data.categories || []).map((cat) => {
+                    const lean = cat.score >= 55 ? "Favors you" : cat.score <= 45 ? "Favors them" : "Even";
+                    const tone = cat.score >= 55 ? "good" : cat.score <= 45 ? "bad" : "even";
+                    return `<div class="trade-cat"><span class="trade-cat-name">${esc(cat.name)} <small class="muted">${cat.weight}%</small></span>
+                        <div class="trade-cat-track" title="${esc(cat.name)}: ${Math.round(cat.score)} out of 100 (50 = even)"><span class="trade-cat-mid"></span><div class="trade-cat-bar ${tone}" style="width:${Math.max(2, cat.score)}%"></div></div>
+                        <span class="trade-cat-lean ${tone}">${Math.round(cat.score)} · ${lean}</span></div>`;
+                }).join("")}</div>
+            </div>` : ""}
             ${reasons.length ? `<div class="trade-why"><div class="rating-label mb-2">WHY</div>
                 <ul class="trade-reasons">${reasons.map((reason) => `<li class="${reason.startsWith("Bottom line") ? "bottom-line" : ""}">${esc(reason)}</li>`).join("")}</ul></div>` : ""}
         </div>`;

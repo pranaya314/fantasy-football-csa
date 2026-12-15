@@ -266,6 +266,14 @@ public class Main {
         for (int i = 0; i < reasons.size(); i++) {
             json.append(i == 0 ? "" : ",").append('"').append(escape(reasons.get(i))).append('"');
         }
+        json.append("],\"score\":").append(number(trade.getScore()))
+                .append(",\"scoreLabel\":\"").append(escape(trade.getScoreLabel())).append("\",\"categories\":[");
+        double[] categoryScores = trade.getCategoryScores();
+        for (int i = 0; i < Trade.CATEGORIES.length; i++) {
+            json.append(i == 0 ? "" : ",").append("{\"name\":\"").append(Trade.CATEGORIES[i])
+                    .append("\",\"weight\":").append(Math.round(Trade.WEIGHTS[i] * 100))
+                    .append(",\"score\":").append(number(categoryScores[i])).append('}');
+        }
         json.append("],\"valueChange\":").append(number(trade.getValueChange()))
                 .append(",\"give\":");
         appendTradeSide(json, give, trade.getGiveValue(), trade.getGiveRating(), format);

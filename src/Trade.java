@@ -116,6 +116,110 @@ public class Trade {
         return text;
     }
 
+    // ---- Trade score out of 100 -------------------------------------------------------
+    // Each category is scored 0-100 from your side of the deal: 50 means even, above 50 favors
+    // you, below 50 favors the other team. The overall score is a weighted average.
+    public static final String[] CATEGORIES = {"Player value", "Recent form", "Health", "Consistency"};
+    public static final double[] WEIGHTS = {0.40, 0.20, 0.20, 0.20};
+
+    /** Player value: your share of the total trade value. */
+    public double getValueScore() {
+        double total = getGiveValue() + getGetValue();
+        return total == 0.0 ? 50.0 : round(100.0 * getGetValue() / total);
+    }
+
+    /** Recent form: are the players you get scoring more lately than the ones you give? */
+    public double getFormScore() {
+        double change = weightedMomentum(get) - weightedMomentum(give);
+        return clamp(50.0 + change * 5.0);
+    }
+
+    /** Health: injured players you get count against you; injured players you give count for you. */
+    public double getHealthScore() {
+        double total = Math.max(1.0, getGiveValue() + getGetValue());
+        double hurtComing = 0.0;
+        double hurtGoing = 0.0;
+        for (Player player : get) {
+            if (player.isUnavailable()) {
+                hurtComing += Math.max(10.0, tradeValue(player, format));
+            }
+        }
+        for (Player player : give) {
+            if (player.isUnavailable()) {
+                hurtGoing += Math.max(10.0, tradeValue(player, format));
+            }
+        }
+        return clamp(50.0 + 50.0 * (hurtGoing - hurtComing) / total);
+    }
+
+    /** Consistency: steadier weekly scorers (lower volatility) coming in score higher. */
+    public double getConsistencyScore() {
+        double change = weightedVolatility(give) - weightedVolatility(get);
+        return clamp(50.0 + change * 0.8);
+    }
+
+    public double[] getCategoryScores() {
+        return new double[] {getValueScore(), getFormScore(), getHealthScore(), getConsistencyScore()};
+    }
+
+    /** The overall trade score out of 100 (50 = even). */
+    public double getScore() {
+        if (!isComplete()) {
+            return 0.0;
+        }
+        double[] scores = getCategoryScores();
+        double total = 0.0;
+        for (int i = 0; i < scores.length; i++) {
+            total += scores[i] * WEIGHTS[i];
+        }
+        return Math.round(total);
+    }
+
+    /** A short label for the overall score. */
+    public String getScoreLabel() {
+        double score = getScore();
+        if (score >= 70) {
+            return "Strong trade for you";
+        }
+        if (score >= 55) {
+            return "Good trade for you";
+        }
+        if (score >= 45) {
+            return "Even trade";
+        }
+        if (score >= 30) {
+            return "Risky for you";
+        }
+        return "Bad trade for you";
+    }
+
+    /** Average momentum on one side, weighted so the players who matter most count most. */
+    private double weightedMomentum(List<Player> side) {
+        double sum = 0.0;
+        double weights = 0.0;
+        for (Player player : side) {
+            double weight = tradeValue(player, format) + 1.0;
+            sum += weight * (player.hasRecentData() ? player.getMomentumDifference(format) : 0.0);
+            weights += weight;
+        }
+        return weights == 0.0 ? 0.0 : sum / weights;
+    }
+
+    private double weightedVolatility(List<Player> side) {
+        double sum = 0.0;
+        double weights = 0.0;
+        for (Player player : side) {
+            double weight = tradeValue(player, format) + 1.0;
+            sum += weight * player.getVolatilityScore();
+            weights += weight;
+        }
+        return weights == 0.0 ? 0.0 : sum / weights;
+    }
+
+    private static double clamp(double score) {
+        return round(Math.max(0.0, Math.min(100.0, score)));
+    }
+
     /** How far apart recent scoring has to be (points a game) to count as hot or cold. */
     public static final double MOMENTUM_POINTS = 3.0;
 
@@ -219,7 +323,14 @@ public class Trade {
                     + " back. Make sure you still have enough players to start at each position.");
         }
 
-        // 7. Bottom line.
+        // 7. A warning when the value says yes but another category says be careful.
+        if (verdict.endsWith("WIN") && getHealthScore() <= 30.0) {
+            reasons.add("Careful: you gain value on paper, but you'd be taking on injured players.");
+        } else if (verdict.endsWith("WIN") && getFormScore() <= 30.0) {
+            reasons.add("Careful: you gain value on paper, but the players you get have been cold lately.");
+        }
+
+        // 8. Bottom line.
         if (verdict.endsWith("WIN")) {
             reasons.add(verdict.equals("CLEAR WIN")
                     ? "Bottom line: this makes your team better. Say yes."

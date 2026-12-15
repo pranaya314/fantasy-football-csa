@@ -255,6 +255,14 @@ public class ModelTests {
                 "Every trade explanation should end with a bottom line.");
         require(new Trade(List.of(starter), List.of(twin), format).getReasons().get(0).startsWith("Both sides are worth about the same"),
                 "A fair trade should say both sides are worth about the same.");
+        require(twoForOne.getScore() < 45 && new Trade(List.of(starter, flex), List.of(star), format).getScore() > 55,
+                "Losing a star should score low; landing one should score high.");
+        require(Math.abs(new Trade(List.of(starter), List.of(twin), format).getScore() - 50) <= 2,
+                "Two equal players should score about 50, an even trade.");
+        Player hurtStar = new WideReceiver("hurtstar", "Hurt Star", "TST", "Out", 3, 8,
+                160, 160, 160, 60, 0, 120, 0, 8, 0, 42, 3, 15, 120, true);
+        require(new Trade(List.of(starter), List.of(hurtStar), format).getHealthScore() < 50,
+                "Getting an injured player should lower the health score.");
         require(twoForOne.getSummary().contains("drop someone"),
                 "Getting more players than you give should mention roster space.");
         require(new Trade(List.of(starter, flex), List.of(star), format).getVerdict().equals("CLEAR WIN"),

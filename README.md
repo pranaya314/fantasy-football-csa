@@ -175,7 +175,11 @@ an unavailable or slow Sleeper API does not block Render's health check.
   `Quarterback`, `Kicker`, and `Defense`), curved with `Math.pow(..., 1.5)` so stars count extra. `Trade.getReasons()` explains every
   verdict in plain English, most important first: the value gap, who gets the best player, injured
   players, hot or cold players (last 3 weeks vs the season), roster spots, positions changing hands,
-  and a bottom line. The API sends these as `reasons`.
+  and a bottom line. The API sends these as `reasons`. Each trade also gets a **trade score out of
+  100** (50 = even) from four categories scored from your side of the deal: player value 40%
+  (your share of the total trade value), recent form 20% (last 3 weeks vs the season), health 20%
+  (injured players coming in or going out), and consistency 20% (week-to-week volatility). It is all
+  plain formulas, so it costs nothing to run.
 
 Ratings and weekly ranges are educational estimates based on public historical/current
 stats, not official projections or guarantees. The current public feed does not supply
