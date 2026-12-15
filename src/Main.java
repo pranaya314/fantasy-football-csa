@@ -23,6 +23,7 @@ public class Main {
     private static PlayerDatabase database;
     /** Full PPR unless the request asks for another format. */
     private static final String DEFAULT_FORMAT = "PPR";
+    private static final LiveFeed LIVE = LiveFeed.fromEnvironment();
 
     public static void main(String[] args) throws IOException {
         database = new PlayerDatabase();
@@ -69,6 +70,8 @@ public class Main {
                 serveStartSit(exchange);
             } else if (path.equals("/api/advice")) {
                 serveAdvice(exchange);
+            } else if (path.equals("/api/live")) {
+                serveLive(exchange);
             } else {
                 sendJson(exchange, 404, "{\"error\":\"Not found\"}");
             }
@@ -318,6 +321,83 @@ public class Main {
                 .append(",\"calls\":[");
         appendCalls(json, calls, format, matchups, weekRanks);
         json.append("]}");
+        sendJson(exchange, 200, json.toString());
+    }
+
+    /** Game-day live fantasy points, stats, and game scores for up to 25 players, from ESPN. */
+    private static void serveLive(HttpExchange exchange) throws IOException {
+        if (!exchange.getRequestMethod().equals("GET")) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+        ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
+        List<String> ids = parseIds(query.getOrDefault("ids", ""));
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("Add at least one player with ids.");
+        }
+        if (ids.size() > LiveFeed.MAX_PLAYERS) {
+            throw new IllegalArgumentException("Live stats can follow at most " + LiveFeed.MAX_PLAYERS + " players at once.");
+        }
+        // Names, teams, and positions come from the main player list; the live numbers from ESPN.
+        PlayerSnapshot snapshot = database.snapshot(StatsSource.SLEEPER);
+        List<Player> players = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String id : ids) {
+            Player player = snapshot.findPlayer(id);
+            if (player != null && seen.add(id)) {
+                players.add(player);
+            }
+        }
+        Map<String, String> espnIds = database.getEspnIds();
+        LiveFeed.Report report = LIVE.lookUp(players, espnIds, database.getSeason(), database.getCurrentWeek());
+        String note = espnIds.isEmpty()
+                ? "ESPN's player list is still loading, so live stats will show in a minute."
+                : report.getNote();
+        StringBuilder json = new StringBuilder("{\"week\":").append(database.getCurrentWeek())
+                .append(",\"season\":\"").append(escape(database.getSeason()))
+                .append("\",\"format\":\"").append(format.name())
+                .append("\",\"updatedAt\":").append(report.getUpdatedAt())
+                .append(",\"refreshSeconds\":").append(LiveFeed.CACHE_MILLIS / 1000)
+                .append(",\"note\":\"").append(escape(note))
+                .append("\",\"players\":[");
+        double total = 0.0;
+        for (int index = 0; index < report.getLines().size(); index++) {
+            LiveLine line = report.getLines().get(index);
+            Player player = line.getPlayer();
+            LiveGame game = line.getGame();
+            total += line.getPoints(format);
+            if (index > 0) {
+                json.append(',');
+            }
+            json.append("{\"id\":\"").append(escape(player.getId()))
+                    .append("\",\"name\":\"").append(escape(player.getName()))
+                    .append("\",\"team\":\"").append(escape(player.getTeam()))
+                    .append("\",\"position\":\"").append(escape(player.getPosition()))
+                    .append("\",\"injuryStatus\":\"").append(escape(player.getInjuryStatus()))
+                    .append("\",\"points\":").append(String.format(Locale.US, "%.2f", line.getPoints(format)))
+                    .append(",\"projected\":").append(number(line.getProjected(format)))
+                    .append(",\"hasStats\":").append(line.hasStats())
+                    .append(",\"listed\":").append(line.isListedByEspn())
+                    .append(",\"status\":\"").append(escape(line.getStatus()))
+                    .append("\",\"stats\":[");
+            List<String> statLine = line.getStatLine();
+            for (int stat = 0; stat < statLine.size(); stat++) {
+                json.append(stat > 0 ? "," : "").append('"').append(escape(statLine.get(stat))).append('"');
+            }
+            json.append("],\"game\":{\"state\":\"").append(game.getState().name())
+                    .append("\",\"label\":\"").append(escape(game.getState().getLabel()))
+                    .append("\",\"detail\":\"").append(escape(game.getDetail()))
+                    .append("\",\"matchup\":\"").append(escape(game.getMatchupLabel()))
+                    .append("\",\"opponent\":\"").append(escape(game.getOpponent()))
+                    .append("\",\"home\":").append(game.isHome())
+                    .append(",\"teamScore\":").append(game.getTeamScore())
+                    .append(",\"opponentScore\":").append(game.getOpponentScore())
+                    .append(",\"scoreLine\":\"").append(escape(game.getScoreLine()))
+                    .append("\",\"kickoff\":\"").append(escape(game.getKickoff()))
+                    .append("\"}}");
+        }
+        json.append("],\"total\":").append(String.format(Locale.US, "%.2f", total)).append('}');
         sendJson(exchange, 200, json.toString());
     }
 

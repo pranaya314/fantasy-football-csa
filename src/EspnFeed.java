@@ -85,6 +85,15 @@ public final class EspnFeed {
             }
         }
 
+        /** Each matched player's ESPN ID, keyed by Sleeper ID. */
+        public Map<String, String> getEspnIdsBySleeperId() {
+            Map<String, String> bySleeper = new HashMap<>();
+            for (Map.Entry<String, String> entry : sleeperIds.entrySet()) {
+                bySleeper.put(entry.getValue(), entry.getKey());
+            }
+            return bySleeper;
+        }
+
         /** How many weeks the weekly logs cover: finished weeks plus this week's games already played. */
         public int getWeeks() {
             return weeks;

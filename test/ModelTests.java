@@ -30,6 +30,7 @@ public class ModelTests {
         testEspnModeUsesEspnRanks();
         testLeaderboardRanksMatchEspn();
         testFantasyPositions();
+        testLiveGameDayStats();
         System.out.println("All Java model tests passed.");
     }
 
@@ -615,6 +616,147 @@ public class ModelTests {
         Map<String, Integer> half = result.positionRanks.get(ScoringFormat.HALF_PPR);
         require(half.get("alpha") == 3 && half.get("charlie") == 4 && half.get("bravo") == 5,
                 "Half PPR has its own order too (200, 175, alpha 160, charlie 155, bravo 150).");
+    }
+
+    private static Player livePlayer(String id, String name, String team, String position) {
+        if (position.equals("QB")) {
+            return new Quarterback(id, name, team, "", 4, 10, 200, 200, 200, 0, 30, 0, 320, 15, 6, 60, 3, 0, 350, true);
+        }
+        if (position.equals("K")) {
+            return new Kicker(id, name, team, "", 4, 10, 90, 90, 90, 0, 0, 0, 0, 0, 0, 27, 3, 0, 50, true);
+        }
+        if (position.equals("DEF")) {
+            return new Defense(id, name, team, "", 99, 10, 80, 80, 80, 0, 0, 0, 0, 3, 0, 24, 3, 0, 60, true);
+        }
+        return new WideReceiver(id, name, team, "", 4, 10, 100, 130, 160, 60, 0, 90, 0, 6, 1, 45, 3, 18, 90, true);
+    }
+
+    private static final String SCOREBOARD = "{\"week\":{\"number\":14},\"events\":["
+            + "{\"date\":\"2026-12-15T01:15Z\",\"competitions\":[{\"status\":{\"type\":{\"state\":\"in\","
+            + "\"shortDetail\":\"11:40 - 4th\"}},\"competitors\":["
+            + "{\"homeAway\":\"home\",\"score\":\"20\",\"team\":{\"abbreviation\":\"JAX\"}},"
+            + "{\"homeAway\":\"away\",\"score\":\"9\",\"team\":{\"abbreviation\":\"PIT\"}}]}]},"
+            + "{\"date\":\"2026-12-14T18:00Z\",\"competitions\":[{\"status\":{\"type\":{\"state\":\"post\","
+            + "\"shortDetail\":\"Final/OT\"}},\"competitors\":["
+            + "{\"homeAway\":\"home\",\"score\":\"19\",\"team\":{\"abbreviation\":\"WSH\"}},"
+            + "{\"homeAway\":\"away\",\"score\":\"22\",\"team\":{\"abbreviation\":\"HOU\"}}]}]},"
+            + "{\"date\":\"2026-12-21T18:00Z\",\"competitions\":[{\"status\":{\"type\":{\"state\":\"pre\","
+            + "\"shortDetail\":\"12/21 - 1:00 PM EST\"}},\"competitors\":["
+            + "{\"homeAway\":\"home\",\"score\":\"0\",\"team\":{\"abbreviation\":\"KC\"}},"
+            + "{\"homeAway\":\"away\",\"score\":\"0\",\"team\":{\"abbreviation\":\"DEN\"}}]}]}]}";
+
+    private static String espnWeekPlayer(long id, double points, String stats, double projected, double projectedCatches) {
+        return "{\"id\":" + id + ",\"player\":{\"id\":" + id + ",\"stats\":["
+                + "{\"seasonId\":2026,\"scoringPeriodId\":14,\"statSourceId\":0,\"statSplitTypeId\":1,"
+                + "\"appliedTotal\":" + points + ",\"stats\":" + stats + "},"
+                + "{\"seasonId\":2026,\"scoringPeriodId\":14,\"statSourceId\":1,\"statSplitTypeId\":1,"
+                + "\"appliedTotal\":" + projected + ",\"stats\":{\"53\":" + projectedCatches + "}},"
+                + "{\"seasonId\":2026,\"scoringPeriodId\":13,\"statSourceId\":0,\"statSplitTypeId\":1,"
+                + "\"appliedTotal\":99,\"stats\":{\"53\":20}},"
+                + "{\"seasonId\":2026,\"scoringPeriodId\":0,\"statSourceId\":0,\"statSplitTypeId\":0,"
+                + "\"appliedTotal\":300,\"stats\":{\"53\":70}}]}}";
+    }
+
+    private static void testLiveGameDayStats() {
+        Map<String, LiveGame> games = LiveFeed.parseScoreboard(SCOREBOARD);
+        LiveGame jaguars = games.get("JAX");
+        require(jaguars.getState() == GameState.LIVE && jaguars.isHome() && jaguars.getTeamScore() == 20
+                && jaguars.getOpponentScore() == 9 && jaguars.getDetail().equals("11:40 - 4th")
+                && jaguars.getScoreLine().equals("JAX 20, PIT 9") && jaguars.getMatchupLabel().equals("vs PIT"),
+                "The scoreboard gives each team its opponent, score, and clock.");
+        require(games.get("PIT").getMatchupLabel().equals("@ JAX") && games.get("PIT").getTeamScore() == 9,
+                "The other team sees the same game from its side.");
+        require(games.get("WAS").getState() == GameState.FINAL && !games.containsKey("WSH"),
+                "ESPN's WSH becomes the app's WAS, and finished games are FINAL.");
+        require(games.get("KC").getState() == GameState.PREGAME && games.get("KC").getScoreLine().isEmpty()
+                && games.get("KC").getKickoff().equals("2026-12-21T18:00Z"),
+                "A game that hasn't started has a kickoff time and no score yet.");
+        require(LiveFeed.gameFor("SEA", games).getState() == GameState.BYE, "A team not on the scoreboard is on bye.");
+        require(LiveFeed.gameFor("FA", games).getState() == GameState.NO_GAME, "A free agent has no game.");
+
+        Player receiver = livePlayer("wr", "Live Receiver", "JAX", "WR");
+        Player quarterback = livePlayer("qb", "Live Passer", "PIT", "QB");
+        Player kicker = livePlayer("k", "Live Kicker", "WAS", "K");
+        Player defense = livePlayer("HOU", "Houston Texans", "HOU", "DEF");
+        Player resting = livePlayer("bye", "Bye Guy", "SEA", "WR");
+        Player unknown = livePlayer("none", "No Espn", "KC", "WR");
+        String fantasy = "{\"players\":["
+                + espnWeekPlayer(1, 16.3, "{\"53\":8,\"58\":11,\"42\":83,\"23\":0,\"24\":0}", 12.5, 5) + ","
+                + espnWeekPlayer(2, 14.48, "{\"0\":27,\"1\":18,\"3\":212,\"4\":2,\"20\":1,\"23\":4,\"24\":21,\"72\":1}", 15, 0) + ","
+                + espnWeekPlayer(3, 11, "{\"83\":3,\"84\":4,\"86\":2,\"87\":2}", 8, 0) + ","
+                + espnWeekPlayer(-16034, 9, "{\"120\":19,\"99\":3,\"95\":1}", 7, 0) + ","
+                + espnWeekPlayer(5, 0, "{}", 10, 4) + "]}";
+        int[] fetches = new int[2];
+        String[] fail = {""};
+        long[] now = {1_000_000L};
+        LiveFeed.Fetcher fetcher = (url, headers) -> {
+            if (!fail[0].isEmpty()) {
+                throw new IllegalStateException(fail[0]);
+            }
+            if (url.startsWith("scoreboard")) {
+                require(url.equals("scoreboard"), "The plain scoreboard already shows this week, so no week is asked for.");
+                fetches[0]++;
+                return SCOREBOARD;
+            }
+            require(url.contains("scoringPeriodId=14") && headers.get("X-Fantasy-Filter").contains("filterIds")
+                    && !headers.get("X-Fantasy-Filter").contains("limit"),
+                    "ESPN is asked only for the players being looked up (with no limit, which ESPN refuses without a sort).");
+            fetches[1]++;
+            return fantasy;
+        };
+        LiveFeed feed = new LiveFeed(fetcher, () -> now[0], "espn", "scoreboard");
+        Map<String, String> espnIds = Map.of("wr", "1", "qb", "2", "k", "3", "HOU", "-16034", "bye", "5");
+        List<Player> watched = List.of(receiver, quarterback, kicker, defense, resting, unknown);
+        LiveFeed.Report report = feed.lookUp(watched, espnIds, "2026", 14);
+        List<LiveLine> lines = report.getLines();
+        LiveLine wr = lines.get(0);
+        require(wr.getPoints(ScoringFormat.PPR) == 16.3 && Math.abs(wr.getPoints(ScoringFormat.HALF_PPR) - 12.3) < 1e-9
+                && Math.abs(wr.getPoints(ScoringFormat.STANDARD) - 8.3) < 1e-9,
+                "Live points are ESPN's PPR total, with catches taken back out for half PPR and standard.");
+        require(wr.getProjected(ScoringFormat.PPR) == 12.5 && wr.getProjected(ScoringFormat.STANDARD) == 7.5,
+                "ESPN's projection for this week is there too.");
+        require(wr.getStatLine().equals(List.of("8 catches (11 tgt), 83 yds")),
+                "A receiver's stat line shows catches, targets, and yards; zero rushing is left out.");
+        require(wr.getGame().getState() == GameState.LIVE && wr.getStatus().isEmpty(), "He's in a live game.");
+        require(lines.get(1).getStatLine().equals(List.of("18/27, 212 pass yds", "2 pass TD", "1 INT",
+                "4 carries, 21 rush yds", "1 fumble lost")), "A quarterback's line has passing, then rushing.");
+        require(lines.get(2).getStatLine().equals(List.of("3/4 FG", "2/2 XP"))
+                && lines.get(2).getGame().getState() == GameState.FINAL, "A kicker's line has field goals and extra points.");
+        require(lines.get(3).getStatLine().equals(List.of("19 pts allowed", "3 sacks", "1 INT")),
+                "A defense's line has points allowed, sacks, and takeaways.");
+        require(lines.get(4).getGame().getState() == GameState.BYE && lines.get(4).getStatus().equals("On bye this week.")
+                && !lines.get(4).hasStats(), "A player on bye says so.");
+        require(!lines.get(5).isListedByEspn() && lines.get(5).getStatus().startsWith("ESPN has no live stats"),
+                "A player with no ESPN ID has no live stats.");
+        require(report.getNote().isEmpty() && fetches[0] == 1 && fetches[1] == 1,
+                "One scoreboard request and one stats request cover everyone.");
+
+        now[0] += 10_000;
+        feed.lookUp(watched, espnIds, "2026", 14);
+        require(fetches[0] == 1 && fetches[1] == 1, "Within 30 seconds, answers come from memory, not ESPN.");
+        now[0] += 25_000;
+        feed.lookUp(watched, espnIds, "2026", 14);
+        require(fetches[0] == 2 && fetches[1] == 2, "After 30 seconds, ESPN is asked again.");
+        now[0] += 31_000;
+        fail[0] = "ESPN is down";
+        LiveFeed.Report stale = feed.lookUp(watched, espnIds, "2026", 14);
+        require(stale.getLines().get(0).getPoints(ScoringFormat.PPR) == 16.3 && !stale.getNote().isEmpty()
+                && stale.getUpdatedAt() == 1_035_000L,
+                "If ESPN stops answering, the last numbers stay up with a note saying how old they are.");
+
+        // When ESPN's plain scoreboard has moved on to another week, the app's week is asked for by number.
+        List<String> asked = new java.util.ArrayList<>();
+        LiveFeed lagging = new LiveFeed((url, headers) -> {
+            asked.add(url);
+            if (url.equals("scoreboard")) {
+                return SCOREBOARD.replace("\"number\":14", "\"number\":15");
+            }
+            return url.startsWith("scoreboard?") ? SCOREBOARD : "{\"players\":[]}";
+        }, () -> 0L, "espn", "scoreboard");
+        LiveFeed.Report laggingReport = lagging.lookUp(List.of(receiver), Map.of("wr", "1"), "2026", 14);
+        require(asked.contains("scoreboard?seasontype=2&week=14&dates=2026")
+                && laggingReport.getLines().get(0).getGame().getState() == GameState.LIVE,
+                "A scoreboard for a different week makes the app ask for its own week.");
     }
 
     private static void require(boolean condition, String message) {

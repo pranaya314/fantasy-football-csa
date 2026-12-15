@@ -38,6 +38,8 @@ public final class PlayerDatabase {
     private volatile String dataNote = "Loading live NFL data.";
     private volatile boolean loading = true;
     private volatile Matchups matchups = Matchups.empty(1);
+    /** Each player's ESPN ID, keyed by Sleeper ID, for live game-day stats. */
+    private volatile Map<String, String> espnIds = Map.of();
 
     public PlayerDatabase() {
         sleeper = new PlayerSnapshot(StatsSource.SLEEPER, createSamplePlayers(), List.of(), false);
@@ -134,6 +136,7 @@ public final class PlayerDatabase {
             List<WaiverTarget> targets = trendingJson == null ? List.of() : buildWaiverTargets(trendingJson, espnPlayers);
             espn = new PlayerSnapshot(StatsSource.ESPN, espnPlayers, targets, trendingJson != null,
                     result.positionRanks, result.expertRanks);
+            espnIds = result.getEspnIdsBySleeperId();
             espnNote = "ESPN stats and fantasy points for all " + espnPlayers.size() + " active players ("
                     + result.getMatched() + " with ESPN stats). Position ranks match ESPN's Scoring Leaders"
                     + " for each scoring type, counting this week's finished games."
@@ -176,6 +179,11 @@ public final class PlayerDatabase {
             }
         }
         return null;
+    }
+
+    /** Each player's ESPN ID, keyed by Sleeper ID (empty until ESPN has loaded). */
+    public Map<String, String> getEspnIds() {
+        return espnIds;
     }
 
     public Matchups getMatchups() {
@@ -586,10 +594,16 @@ public final class PlayerDatabase {
 
     /** Downloads a URL as text, with any extra request headers (ESPN needs X-Fantasy-Filter). */
     static String fetchJsonText(String address, Map<String, String> headers) throws Exception {
+        return fetchJsonText(address, headers, 12000, 30000);
+    }
+
+    /** The same, with time limits in milliseconds (live lookups can't keep a visitor waiting long). */
+    static String fetchJsonText(String address, Map<String, String> headers, int connectTimeout, int readTimeout)
+            throws Exception {
         HttpURLConnection connection = (HttpURLConnection) URI.create(address).toURL().openConnection();
         connection.setRequestMethod("GET");
-        connection.setConnectTimeout(12000);
-        connection.setReadTimeout(30000);
+        connection.setConnectTimeout(connectTimeout);
+        connection.setReadTimeout(readTimeout);
         connection.setRequestProperty("User-Agent", "FantasyFootballRookieRater/1.0");
         connection.setRequestProperty("Accept", "application/json");
         for (Map.Entry<String, String> header : headers.entrySet()) {

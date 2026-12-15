@@ -43,6 +43,10 @@ or Gradle are used.
 - `GET /api/waivers?format=HALF_PPR`: Sleeper's most-added players from the last 24 hours,
   each with an add count, a pickup verdict (`PRIORITY ADD`, `SOLID PICKUP`, or `HYPE CHECK`),
   and a short note
+- `GET /api/live?ids={id},{id},...&format=PPR`: game-day live stats for up to 25 players, from
+  ESPN: fantasy points so far this week, ESPN's projection, a stat line ("8 catches (11 tgt),
+  83 yds"), and the game (`PREGAME`, `LIVE`, `FINAL`, `BYE`, or `NO_GAME`, with the score, clock,
+  opponent, and kickoff time), plus the total. Answers are cached for 30 seconds.
 
 Every endpoint also accepts `stats=sleeper` (the default) or `stats=espn` to choose where stats
 and fantasy points come from. The website has a Sleeper / ESPN switch in the top bar and
@@ -62,10 +66,10 @@ javac -d out src/*.java test/*.java
 java -cp out ModelTests
 ```
 
-To run the server against local mocks, set `SLEEPER_API_URL`, `SLEEPER_SCHEDULE_URL`, and
-`ESPN_API_URL` (for example `SLEEPER_API_URL=http://localhost:9000/v1
+To run the server against local mocks, set `SLEEPER_API_URL`, `SLEEPER_SCHEDULE_URL`,
+`ESPN_API_URL`, and `ESPN_SCOREBOARD_URL` (for example `SLEEPER_API_URL=http://localhost:9000/v1
 SLEEPER_SCHEDULE_URL=http://localhost:9000/schedule ESPN_API_URL=http://localhost:9000/espn
-java -cp out Main`).
+ESPN_SCOREBOARD_URL=http://localhost:9000/scoreboard java -cp out Main`).
 
 ## Render deployment
 
@@ -124,6 +128,18 @@ an unavailable or slow Sleeper API does not block Render's health check.
   RBs and two-way players (Travis Hunter, a "DB") use their fantasy position, as on ESPN. The player list, NFL schedule, matchup data, and waiver-wire
   trending adds always come from Sleeper. If ESPN can't be reached, the site shows Sleeper's stats
   with a note.
+- **Live game day:** the Live tab follows players during games. `LiveFeed` asks ESPN's fantasy
+  API for just the players being followed (`filterIds`, this week's `scoringPeriodId`) and reads
+  ESPN's public NFL scoreboard (`site.api.espn.com/.../nfl/scoreboard`) for each game's score
+  and clock. `GameState` is an enum (`PREGAME`, `LIVE`, `FINAL`, `BYE`, `NO_GAME`); `LiveGame`
+  is one team's game; `LiveLine` uses composition (it has a `Player` and a `LiveGame`) and picks
+  a stat line for the player's position with a `switch`. `LiveFeed.Fetcher` is an interface, so
+  the tests swap in fake ESPN answers and a fake clock. Answers are cached for 30 seconds
+  (a `HashMap` keyed by week and ESPN ID), so lots of visitors still mean at most one ESPN
+  request per player every 30 seconds. If ESPN stops answering, the last numbers stay up with a
+  note. The page updates every 30 seconds while the tab is open and pauses while the browser
+  tab is hidden. The follow list is saved in the browser, and "Add my roster" brings in the
+  Start / Sit roster.
 - **Typo-tolerant search:** `NameSearch` finds players by initials ("JSN"), ignores punctuation
   ("Ja'Marr"), and accepts small typos using Levenshtein edit distance, computed with a 2D array.
 - **Trade analyzer:** `Trade` keeps two `ArrayList<Player>` sides and loops over them to total

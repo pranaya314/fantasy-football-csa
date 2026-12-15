@@ -203,6 +203,32 @@
         @media (max-width: 767px) {
             .waiver-row { grid-template-columns:1.6rem minmax(0,1fr) auto; grid-template-areas:"rank player score" ". adds adds" ". note note"; }
         }
+        /* Live game day */
+        .live-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:.75rem; }
+        .live-card { position:relative; display:flex; flex-direction:column; gap:.6rem; background:rgba(17,24,39,.85); border:1px solid var(--line); border-radius:16px; padding:.95rem; cursor:pointer; transition:border-color .18s ease; animation:arrive .3s ease both; }
+        .live-card:hover, .live-card:focus-visible { border-color:rgba(209,37,143,.55); outline:none; }
+        .live-card.is-live { border-color:rgba(239,68,68,.45); }
+        .live-head { display:flex; align-items:center; gap:.65rem; padding-right:1.6rem; }
+        .live-name { font-weight:800; line-height:1.15; }
+        .live-remove { position:absolute; top:.55rem; right:.55rem; border:0; background:transparent; color:var(--muted); padding:.2rem .35rem; border-radius:6px; }
+        .live-remove:hover, .live-remove:focus-visible { color:#fff; background:rgba(255,255,255,.08); }
+        .live-points { display:flex; align-items:baseline; gap:.4rem; flex-wrap:wrap; }
+        .live-points b { font-size:2.1rem; font-weight:900; line-height:1; letter-spacing:-.04em; color:var(--green); font-variant-numeric:tabular-nums; }
+        .live-points span { color:#e6d9e2; font-size:.78rem; font-weight:700; }
+        .live-points small { margin-left:auto; color:var(--muted); font-size:.74rem; }
+        .live-game { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; font-size:.8rem; color:#d8dee9; }
+        .live-score { font-weight:800; font-variant-numeric:tabular-nums; }
+        .game-pill { display:inline-flex; align-items:center; gap:.35rem; padding:.18rem .5rem; border-radius:999px; font-size:.66rem; font-weight:850; letter-spacing:.08em; text-transform:uppercase; background:#1b2434; color:#cbd5e1; }
+        .game-pill.live { background:rgba(239,68,68,.16); color:#fca5a5; }
+        .game-pill.live:before { content:""; width:7px; height:7px; border-radius:50%; background:#ef4444; animation:live-pulse 1.4s ease-in-out infinite; }
+        .game-pill.final { background:rgba(148,163,184,.14); color:#e2e8f0; }
+        .game-pill.pregame { background:rgba(209,37,143,.14); color:#f9a8d4; }
+        @keyframes live-pulse { 0%, 100% { opacity:1; } 50% { opacity:.25; } }
+        .live-stats { display:flex; flex-wrap:wrap; gap:.35rem; }
+        .live-stat { padding:.18rem .5rem; border-radius:6px; background:#0c121d; border:1px solid var(--line); font-size:.74rem; color:#eef2f8; }
+        .live-status { color:var(--muted); font-size:.78rem; }
+        .live-total { display:flex; align-items:baseline; gap:.5rem; flex-wrap:wrap; margin-bottom:.75rem; color:var(--muted); font-size:.85rem; }
+        .live-total b { color:#fff; font-size:1.25rem; font-variant-numeric:tabular-nums; }
         @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms!important; animation-iteration-count:1!important; scroll-behavior:auto!important; transition-duration:.01ms!important; } }
     </style>
 </head>
@@ -284,7 +310,38 @@
         <button class="view-tab" data-view="waivers" role="tab" aria-selected="false"><i class="bi bi-arrow-repeat me-1"></i>Waiver wire</button>
         <button class="view-tab" data-view="trade" role="tab" aria-selected="false"><i class="bi bi-arrow-left-right me-1"></i>Trade analyzer</button>
         <button class="view-tab" data-view="startsit" role="tab" aria-selected="false"><i class="bi bi-clipboard-check me-1"></i>Start / Sit</button>
+        <button class="view-tab" data-view="live" role="tab" aria-selected="false"><i class="bi bi-broadcast me-1"></i>Live</button>
     </div>
+
+    <section id="live-view" class="d-none" aria-label="Live game day">
+        <div class="section-head flex-wrap">
+            <div>
+                <div class="eyebrow mb-1">Game day</div>
+                <h2>Live: week <span id="live-week">—</span></h2>
+                <div class="waiver-legend mt-1">Fantasy points so far, game stats, and the score, from ESPN (ESPN scoring, in the scoring format you picked above). Updates every 30 seconds while this tab is open, usually a minute or two behind TV.</div>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span class="muted small" id="live-updated"></span>
+                <button class="btn btn-sm btn-outline-light" id="live-refresh"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+            </div>
+        </div>
+        <div class="trade-side mb-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-2">
+                <h3 class="trade-side-title"><i class="bi bi-search me-2"></i>Follow a player</h3>
+                <div class="d-flex flex-wrap gap-2">
+                    <button class="btn btn-sm btn-outline-light" id="live-add-roster"><i class="bi bi-people me-1"></i>Add my roster</button>
+                    <button class="btn btn-sm btn-outline-light" id="live-clear"><i class="bi bi-x-lg me-1"></i>Clear all</button>
+                </div>
+            </div>
+            <div class="trade-search mb-0">
+                <input class="form-control form-control-lg" id="live-search" type="search" placeholder="Search a player, like JSN…" autocomplete="off" aria-label="Search for a player to follow live">
+                <div class="list-group trade-results d-none" id="live-results"></div>
+            </div>
+        </div>
+        <div id="live-note"></div>
+        <div id="live-total" class="live-total d-none"></div>
+        <div id="live-grid" class="live-grid" aria-live="polite"></div>
+    </section>
 
     <section id="startsit-view" class="d-none" aria-label="Start or sit">
         <div class="section-head flex-wrap">
@@ -599,6 +656,7 @@
             if (state.view === "waivers") refreshWaivers();
             if (state.view === "trade" && (trade.give.length || trade.get.length)) analyzeTrade();
             if (state.view === "startsit") refreshStartSit();
+            if (state.view === "live") refreshLive();
         } catch (error) {
             $("#connection").className = "badge rounded-pill text-bg-danger";
             $("#connection").textContent = "OFFLINE";
@@ -808,9 +866,10 @@
         $("#waiver-view").classList.toggle("d-none", view !== "waivers");
         $("#trade-view").classList.toggle("d-none", view !== "trade");
         $("#startsit-view").classList.toggle("d-none", view !== "startsit");
+        $("#live-view").classList.toggle("d-none", view !== "live");
         // Sorting only applies to the board; search and position filters don't apply to
-        // trades or start/sit, which have their own player search.
-        const ownSearch = view === "trade" || view === "startsit";
+        // trades, start/sit, or live, which have their own player search.
+        const ownSearch = view === "trade" || view === "startsit" || view === "live";
         $("#sort-col").classList.toggle("d-none", view !== "board");
         $("#search-col").classList.toggle("d-none", ownSearch);
         $("#position-filters").classList.toggle("d-none", ownSearch);
@@ -822,6 +881,7 @@
         if (view === "waivers") refreshWaivers();
         if (view === "trade") analyzeTrade();
         if (view === "startsit") refreshStartSit();
+        if (view === "live") refreshLive();
     }
 
     // ---- Start / Sit ----------------------------------------------------------------
@@ -1111,6 +1171,183 @@
             saveRoster();
         });
         $("#roster-clear").addEventListener("click", () => { roster = []; saveRoster(); });
+    })();
+
+    // ---- Live game day ----------------------------------------------------------------
+    // Players being followed live, saved in this browser. Their numbers come from ESPN.
+    const MAX_LIVE = 25;
+    const LIVE_REFRESH_MS = 30 * 1000;
+    let liveIds = store.get("rookieRater.live", []).filter((id) => typeof id === "string").slice(0, MAX_LIVE);
+    let liveTimer;
+    let liveRequest = 0;
+
+    function saveLive() {
+        store.set("rookieRater.live", liveIds);
+    }
+
+    function followLive(ids) {
+        for (const id of ids) {
+            if (!liveIds.includes(id) && liveIds.length < MAX_LIVE) liveIds.push(id);
+        }
+        saveLive();
+        refreshLive();
+    }
+
+    /** "Sun 1:00 PM" in the visitor's own time zone. */
+    function kickoffText(iso) {
+        const date = new Date(iso);
+        return Number.isNaN(date.getTime()) ? "" :
+            date.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+    }
+
+    function liveCard(player) {
+        const game = player.game;
+        const stateClass = { LIVE: "live", FINAL: "final", PREGAME: "pregame" }[game.state] || "";
+        const pillText = game.state === "PREGAME" ? "Upcoming" : game.label;
+        const when = game.state === "PREGAME" && game.kickoff ? kickoffText(game.kickoff)
+            : game.state === "LIVE" || game.state === "FINAL" ? game.detail : "";
+        const score = game.scoreLine ? `<span class="live-score">${esc(game.scoreLine)}</span>` : "";
+        const projected = player.projected > 0 ? `<small>ESPN projection ${ratingText(player.projected)}</small>` : "";
+        const stats = player.stats.length
+            ? `<div class="live-stats">${player.stats.map((stat) => `<span class="live-stat">${esc(stat)}</span>`).join("")}</div>`
+            : `<div class="live-status">${esc(player.status || "No stats yet.")}</div>`;
+        const injury = player.injuryStatus ? ` <span class="badge text-bg-warning">${esc(player.injuryStatus)}</span>` : "";
+        return `<article class="live-card${game.state === "LIVE" ? " is-live" : ""}" data-live-player="${esc(player.id)}" tabindex="0" role="button" aria-label="Open stats for ${esc(player.name)}">
+            <button class="live-remove" data-live-remove="${esc(player.id)}" aria-label="Stop following ${esc(player.name)}"><i class="bi bi-x-lg"></i></button>
+            <div class="live-head">${playerAvatar(player, "md")}<div>
+                <div class="live-name">${esc(player.name)}${injury}</div>
+                <div class="player-meta">${esc(player.position)} · ${esc(player.team)}${game.matchup ? ` ${esc(game.matchup)}` : ""}</div></div></div>
+            <div class="live-points"><b>${Number(player.points).toFixed(1)}</b><span>pts</span>${projected}</div>
+            <div class="live-game"><span class="game-pill ${stateClass}">${esc(pillText)}</span>${when ? `<span>${esc(when)}</span>` : ""}${score}</div>
+            ${stats}
+        </article>`;
+    }
+
+    async function refreshLive() {
+        window.clearTimeout(liveTimer);
+        if (state.view !== "live") return;
+        $("#live-add-roster").disabled = !roster.length || roster.every((id) => liveIds.includes(id));
+        $("#live-clear").disabled = !liveIds.length;
+        if (!liveIds.length) {
+            $("#live-grid").innerHTML = '<div class="trade-empty" style="grid-column:1 / -1">Search for a player above, or add your whole roster, to follow their games live: fantasy points so far, their stats, and the score.</div>';
+            $("#live-total").classList.add("d-none");
+            $("#live-note").innerHTML = "";
+            $("#live-updated").textContent = "";
+            return;
+        }
+        const request = ++liveRequest;
+        try {
+            const response = await fetch(apiUrl("/api/live", new URLSearchParams({ ids: liveIds.join(",") })));
+            const data = await response.json();
+            if (request !== liveRequest) return;
+            if (!response.ok) throw new Error(data.error || `Live stats returned HTTP ${response.status}`);
+            $("#live-week").textContent = data.week;
+            $("#live-updated").textContent = `Updated ${new Date(data.updatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}`;
+            $("#live-note").innerHTML = data.note
+                ? `<div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle me-1"></i>${esc(data.note)}</div>` : "";
+            const playing = data.players.filter((player) => player.game.state === "LIVE").length;
+            $("#live-total").innerHTML = `<span>Following ${data.players.length} player${data.players.length === 1 ? "" : "s"}:</span><b>${Number(data.total).toFixed(1)}</b><span>pts total${playing ? ` · ${playing} playing now` : ""}</span>`;
+            $("#live-total").classList.remove("d-none");
+            $("#live-grid").innerHTML = data.players.map(liveCard).join("");
+            loadHeadshots($("#live-grid"));
+        } catch (error) {
+            if (request === liveRequest) {
+                $("#live-note").innerHTML = `<div class="alert alert-danger py-2 small">${esc(error.message)}. Trying again in 30 seconds.</div>`;
+            }
+        } finally {
+            // Keep updating while the Live tab is open; skip the update while the browser tab is hidden.
+            if (request === liveRequest && state.view === "live") {
+                liveTimer = window.setTimeout(() => document.hidden ? refreshLive.pending = true : refreshLive(), LIVE_REFRESH_MS);
+            }
+        }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && refreshLive.pending) {
+            refreshLive.pending = false;
+            refreshLive();
+        }
+    });
+
+    (() => {
+        const input = $("#live-search"), results = $("#live-results");
+        let timer;
+        const search = async () => {
+            const text = input.value.trim();
+            if (text.length < 2) { results.classList.add("d-none"); return; }
+            try {
+                const response = await fetch(apiUrl("/api/players", new URLSearchParams({ q: text, limit: "8" })));
+                const data = await response.json();
+                if (input.value.trim() !== text) return;
+                indexPlayers(data.players || []);
+                const options = data.players || [];
+                results.innerHTML = options.length
+                    ? options.map((player) => `<button type="button" class="list-group-item list-group-item-action trade-option" data-add="${esc(player.id)}" ${liveIds.includes(player.id) ? "disabled" : ""}>
+                        ${playerAvatar(player, "sm")}<span><b>${esc(player.name)}</b> <span class="muted">${esc(player.position)} · ${esc(player.team)}</span></span>
+                        <span class="muted small">${liveIds.includes(player.id) ? "Following" : "Follow"}</span></button>`).join("")
+                    : '<div class="list-group-item trade-option muted">No players found. Check the spelling or try a last name.</div>';
+                results.classList.remove("d-none");
+                loadHeadshots(results);
+            } catch (error) {
+                results.innerHTML = `<div class="list-group-item trade-option text-danger">${esc(error.message)}</div>`;
+                results.classList.remove("d-none");
+            }
+        };
+        input.addEventListener("input", () => { window.clearTimeout(timer); timer = window.setTimeout(search, 200); });
+        input.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                const first = results.querySelector("[data-add]:not([disabled])");
+                if (first) { event.preventDefault(); first.click(); }
+            } else if (event.key === "Escape") {
+                results.classList.add("d-none");
+            }
+        });
+        results.addEventListener("mousedown", (event) => event.preventDefault());
+        results.addEventListener("click", (event) => {
+            const option = event.target.closest("[data-add]");
+            if (!option || option.disabled) return;
+            input.value = "";
+            results.classList.add("d-none");
+            liveIds = liveIds.filter((id) => id !== option.dataset.add);
+            liveIds.unshift(option.dataset.add);  // newest first
+            liveIds = liveIds.slice(0, MAX_LIVE);
+            saveLive();
+            refreshLive();
+        });
+        input.addEventListener("blur", () => window.setTimeout(() => results.classList.add("d-none"), 120));
+
+        $("#live-add-roster").addEventListener("click", () => followLive(roster));
+        $("#live-clear").addEventListener("click", () => { liveIds = []; saveLive(); refreshLive(); });
+        $("#live-refresh").addEventListener("click", refreshLive);
+
+        const openLivePlayer = async (id) => {
+            if (!playerIndex.has(id)) {
+                try {
+                    const response = await fetch(apiUrl(`/api/players/${encodeURIComponent(id)}`));
+                    if (response.ok) indexPlayers([await response.json()]);
+                } catch { /* the detail view just won't open */ }
+            }
+            openPlayer(id);
+        };
+        $("#live-grid").addEventListener("click", (event) => {
+            const remove = event.target.closest("[data-live-remove]");
+            if (remove) {
+                event.stopPropagation();
+                liveIds = liveIds.filter((id) => id !== remove.dataset.liveRemove);
+                saveLive();
+                refreshLive();
+                return;
+            }
+            const card = event.target.closest("[data-live-player]");
+            if (card) openLivePlayer(card.dataset.livePlayer);
+        });
+        $("#live-grid").addEventListener("keydown", (event) => {
+            const card = event.target.closest("[data-live-player]");
+            if (card && event.target === card && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                openLivePlayer(card.dataset.livePlayer);
+            }
+        });
     })();
 
     // ---- Trade analyzer -------------------------------------------------------------
