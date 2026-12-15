@@ -44,8 +44,7 @@ public class StartSitAdvisor {
 
     /** Anything other than healthy or Questionable means he isn't expected to play. */
     public static boolean isUnavailable(Player player) {
-        String status = player.getInjuryStatus();
-        return !status.isEmpty() && !status.equalsIgnoreCase("Questionable");
+        return player.isUnavailable();
     }
 
     public static boolean canPlay(Player player, Matchups matchups) {

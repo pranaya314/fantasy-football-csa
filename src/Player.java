@@ -195,7 +195,22 @@ public abstract class Player implements Comparable<Player> {
         return round(Math.min(99.9, rating + (99.9 - rating) * getVolatilityScore() / 130.0));
     }
 
+    /**
+     * True when this week's injury report says he won't play: Out, IR, Doubtful, PUP, Suspended,
+     * and so on. Healthy players and Questionable players can still play.
+     * The injury report is downloaded again on every data refresh, so when a player is
+     * activated, this turns false and his normal verdict comes back on its own.
+     */
+    public boolean isUnavailable() {
+        return !injuryStatus.isEmpty() && !injuryStatus.equalsIgnoreCase("Questionable");
+    }
+
     public String getVerdict(ScoringFormat format) {
+        // The rating measures the season; the verdict is about this week, so an injured
+        // star keeps his rating but isn't told to start.
+        if (isUnavailable()) {
+            return "OUT THIS WEEK";
+        }
         double rating = getRating(format);
         if (rating >= 83.0) {
             return "MUST START";
@@ -216,6 +231,10 @@ public abstract class Player implements Comparable<Player> {
     }
 
     public String getScoutTakeaway(ScoringFormat format) {
+        if (isUnavailable()) {
+            return "Listed as " + injuryStatus + ", so he isn't expected to play this week. "
+                    + "His rating still reflects his season.";
+        }
         double season = getSeasonPointsPerGame(format);
         double recent = getRecentPointsPerGame(format);
         if (recentAvailable && recent > season * 1.15) {

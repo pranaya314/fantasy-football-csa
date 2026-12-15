@@ -162,6 +162,11 @@ an unavailable or slow Sleeper API does not block Render's health check.
   note. The page updates every 30 seconds while the tab is open and pauses while the browser
   tab is hidden. The follow list is saved in the browser, and "Add my roster" brings in the
   Start / Sit roster.
+- **Injured players:** `Player.isUnavailable()` reads Sleeper's injury report (Out, IR, Doubtful,
+  PUP, Suspended; Questionable still counts as able to play). Unavailable players keep their
+  season rating but get the verdict `OUT THIS WEEK` on every tab, matching Start / Sit. The injury
+  report is downloaded again on every 30-minute refresh, so a player who is activated gets his
+  normal verdict back automatically.
 - **Typo-tolerant search:** `NameSearch` finds players by initials ("JSN"), ignores punctuation
   ("Ja'Marr"), and accepts small typos using Levenshtein edit distance, computed with a 2D array.
 - **Trade analyzer:** `Trade` keeps two `ArrayList<Player>` sides and loops over them to total

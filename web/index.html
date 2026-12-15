@@ -678,7 +678,8 @@
     const verdictClass = (verdict) => ({
         "MUST START": "verdict-start", "LOCKED IN": "verdict-locked",
         "BREAKOUT SURGE": "verdict-breakout", "HIGH-RISK FLEX": "verdict-risk",
-        "STEADY FLEX": "verdict-steady", "BENCH / SELL": "verdict-bench"
+        "STEADY FLEX": "verdict-steady", "BENCH / SELL": "verdict-bench",
+        "OUT THIS WEEK": "verdict-loss"
     })[verdict] || "verdict-bench";
     /** "WR12"-style rank within the player's position for the selected scoring format. */
     const rankChip = (player) => player.positionRank

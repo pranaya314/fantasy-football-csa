@@ -168,6 +168,20 @@ public class ModelTests {
                 "A boom-or-bust scorer should be far more volatile than a steady one.");
         require(steady.getVerdict(ScoringFormat.HALF_PPR).equals("STEADY FLEX"),
                 "A steady 14-PPG receiver should be a steady flex, not a bench player.");
+        for (String status : new String[] {"Out", "IR", "Doubtful", "Suspended"}) {
+            Player hurt = new WideReceiver("hurt", "Hurt", "TST", status, 3, 8,
+                    112, 112, 112, 40, 0, 70, 0, 4, 0, 42, 3, 15, 70, true);
+            require(hurt.getVerdict(ScoringFormat.HALF_PPR).equals("OUT THIS WEEK"),
+                    "A player listed as " + status + " should be OUT THIS WEEK, not told to start.");
+        }
+        Player questionable = new WideReceiver("q", "Q", "TST", "Questionable", 3, 8,
+                112, 112, 112, 40, 0, 70, 0, 4, 0, 42, 3, 15, 70, true);
+        require(!questionable.getVerdict(ScoringFormat.HALF_PPR).equals("OUT THIS WEEK"),
+                "Questionable players can still play, so they keep a normal verdict.");
+        Player activated = new WideReceiver("back", "Back", "TST", "", 3, 8,
+                112, 112, 112, 40, 0, 70, 0, 4, 0, 42, 3, 15, 70, true);
+        require(!activated.getVerdict(ScoringFormat.HALF_PPR).equals("OUT THIS WEEK"),
+                "Once the injury report clears him, a player gets his normal verdict back.");
 
         Player rookie = new WideReceiver("new", "New", "TST", "", 0, 3,
                 42, 42, 42, 15, 0, 25, 0, 1, 0, 42, 3, 15, 25, true);
