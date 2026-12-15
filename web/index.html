@@ -95,6 +95,11 @@
         .compare-rating { font-size:3rem; font-weight:900; color:var(--green); font-variant-numeric:tabular-nums; }
         .loading { min-height:240px; display:grid; place-items:center; color:var(--muted); }
         .muted { color:var(--muted); }
+        .account-button { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .account-mode { display:flex; gap:.35rem; background:#0c121d; border:1px solid var(--line); border-radius:12px; padding:.25rem; }
+        .account-mode button { flex:1; border:0; border-radius:9px; background:transparent; color:var(--muted); font-weight:700; font-size:.85rem; padding:.45rem; }
+        .account-mode button[aria-pressed="true"] { background:#1b2638; color:#fff; }
+        .account-status { min-height:1.25rem; font-size:.85rem; }
         .footer-note { color:#728197; font-size:.74rem; }
         .pulse { animation: pulse 1.4s ease-in-out infinite; }
         @keyframes pulse { 50% { opacity:.45; } }
@@ -244,6 +249,9 @@
             </div>
             <span class="market-label d-none d-lg-inline">LIVE PLAYER MARKET</span>
             <span class="badge rounded-pill text-bg-success" id="connection"><i class="bi bi-broadcast me-1"></i>CONNECTING</span>
+            <button type="button" class="btn btn-sm btn-outline-light account-button" id="account-button" data-bs-toggle="modal" data-bs-target="#accountModal">
+                <i class="bi bi-person-circle me-1"></i><span id="account-label">Log in</span>
+            </button>
         </div>
     </div>
 </nav>
@@ -563,7 +571,41 @@
         </div>
     </div>
 </div>
+<div class="modal fade" id="accountModal" tabindex="-1" aria-labelledby="accountTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div><div class="eyebrow">Your account</div><h2 class="modal-title fs-5" id="accountTitle">Save your picks</h2></div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="account-form" novalidate>
+                    <p class="muted small">Log in to keep your roster, Live list, scoring format and stats source on any device.</p>
+                    <div class="account-mode mb-3" role="group" aria-label="Log in or create an account">
+                        <button type="button" data-account-mode="login" aria-pressed="true">Log in</button>
+                        <button type="button" data-account-mode="signup" aria-pressed="false">Create account</button>
+                    </div>
+                    <label class="form-label muted" for="account-email">Email</label>
+                    <input class="form-control mb-3" id="account-email" type="email" autocomplete="email" required>
+                    <label class="form-label muted" for="account-password">Password</label>
+                    <input class="form-control mb-1" id="account-password" type="password" autocomplete="current-password" minlength="6" required>
+                    <div class="muted small mb-3" id="account-password-hint">At least 6 characters.</div>
+                    <div class="account-status mb-3" id="account-status" role="status"></div>
+                    <button class="btn btn-success w-100" id="account-submit" type="submit">Log in</button>
+                </form>
+                <div id="account-signed-in" hidden>
+                    <p class="mb-1 muted small">Signed in as</p>
+                    <p class="fw-bold mb-3" id="account-email-shown"></p>
+                    <p class="muted small">Your roster, Live list, scoring format and stats source save to your account automatically.</p>
+                    <div class="account-status mb-3" id="account-sync-status" role="status"></div>
+                    <button class="btn btn-outline-light w-100" id="account-logout" type="button"><i class="bi bi-box-arrow-right me-1"></i>Log out</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
     const state = { players: [], position: "ALL", rookies: false, page: 1, pageSize: 48, view: "board", waivers: null };
     const compactNumber = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -588,7 +630,10 @@
     // Browser storage can be unavailable (private mode, blocked cookies), so every use is guarded.
     const store = {
         get(key, fallback) { try { const v = window.localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
-        set(key, value) { try { window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* not saved */ } }
+        set(key, value) {
+            try { window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* not saved */ }
+            window.cloudSync?.queue();  // when logged in, also save to the person's account
+        }
     };
     // Full PPR is the default; remember whichever format the person picks.
     // Where stats come from: Sleeper (default) or ESPN. Remembered in this browser.
@@ -1796,6 +1841,172 @@
     }));
     refreshPlayers();
     window.setInterval(refreshPlayers, 15 * 60 * 1000);
+</script>
+<script>
+    // ---- Accounts (Supabase) ----
+    // Supabase handles sign-up, log-in and password security. Each account gets one row in the
+    // user_data table holding the same settings this page keeps in the browser. Row Level
+    // Security makes sure people can only read and change their own row.
+    // The publishable key is meant to be public; it can only do what those security rules allow.
+    (() => {
+        const SUPABASE_URL = "https://cakavqihyzoaidcvwvxd.supabase.co";
+        const SUPABASE_KEY = "sb_publishable_D-QdnZlnfXWj_oNBXia_Ow_DnROh_qo";
+        // Everything the page remembers per person (see store.set calls above).
+        const SYNC_KEYS = ["rookieRater.format", "rookieRater.stats", "rookieRater.roster", "rookieRater.adviceId", "rookieRater.live"];
+        const RELOAD_FLAG = "rookieRater.cloudApplied";
+        const el = (id) => document.getElementById(id);
+
+        if (!window.supabase) { el("account-button").hidden = true; return; }  // library didn't load: site still works without accounts
+        const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        let user = null;
+        let mode = "login";
+        let saveTimer;
+
+        /** This browser's saved settings, as one object. */
+        function readLocal() {
+            const data = {};
+            for (const key of SYNC_KEYS) {
+                try { const value = localStorage.getItem(key); if (value !== null) data[key] = JSON.parse(value); } catch { /* skip */ }
+            }
+            return data;
+        }
+        function writeLocal(data) {
+            for (const key of SYNC_KEYS) {
+                try {
+                    if (key in data) localStorage.setItem(key, JSON.stringify(data[key]));
+                    else localStorage.removeItem(key);
+                } catch { /* storage unavailable */ }
+            }
+        }
+        const sameData = (a, b) => SYNC_KEYS.every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+
+        function setSyncStatus(text, tone = "muted") {
+            el("account-sync-status").className = `account-status mb-3 text-${tone === "muted" ? "secondary" : tone}`;
+            el("account-sync-status").textContent = text;
+        }
+        async function saveNow() {
+            window.clearTimeout(saveTimer);
+            saveTimer = undefined;
+            if (!user) return;
+            const { error } = await db.from("user_data").upsert({ user_id: user.id, data: readLocal(), updated_at: new Date().toISOString() });
+            if (error) setSyncStatus(`Couldn't save to your account: ${error.message}`, "danger");
+            else setSyncStatus(`Saved ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`, "success");
+        }
+        // store.set() calls this after every change; wait a moment so quick changes save once.
+        window.cloudSync = { queue() { if (!user) return; window.clearTimeout(saveTimer); saveTimer = window.setTimeout(saveNow, 700); } };
+        document.addEventListener("visibilitychange", () => { if (document.hidden && saveTimer) saveNow(); });
+
+        /**
+         * Loads the account's saved settings into this browser.
+         * A brand-new account has no row yet, so it starts with whatever this browser already had.
+         * Returns true when the settings changed (the page then reloads to show them).
+         */
+        async function loadFromAccount() {
+            const { data, error } = await db.from("user_data").select("data").eq("user_id", user.id).maybeSingle();
+            if (error) throw error;
+            if (!data) { await saveNow(); return false; }
+            const saved = data.data || {};
+            if (sameData(readLocal(), saved)) return false;
+            writeLocal(saved);
+            return true;
+        }
+
+        function render() {
+            el("account-label").textContent = user ? user.email : "Log in";
+            el("account-button").title = user ? `Signed in as ${user.email}` : "Log in to save your picks";
+            el("account-form").hidden = Boolean(user);
+            el("account-signed-in").hidden = !user;
+            if (user) el("account-email-shown").textContent = user.email;
+        }
+        function setMode(next) {
+            mode = next;
+            document.querySelectorAll("[data-account-mode]").forEach((button) =>
+                button.setAttribute("aria-pressed", String(button.dataset.accountMode === mode)));
+            el("account-submit").textContent = mode === "login" ? "Log in" : "Create account";
+            el("account-password").autocomplete = mode === "login" ? "current-password" : "new-password";
+            el("account-password-hint").hidden = mode === "login";
+            setStatus("");
+        }
+        function setStatus(text, tone = "danger") {
+            el("account-status").className = `account-status mb-3 text-${tone}`;
+            el("account-status").textContent = text;
+        }
+        const friendly = (message) => /email not confirmed/i.test(message)
+            ? "Confirm your email first: open the link Supabase sent you, then log in."
+            : /invalid login credentials/i.test(message) ? "That email and password don't match an account."
+            : message;
+
+        async function afterLogin(signedInUser) {
+            user = signedInUser;
+            render();
+            setSyncStatus("Loading your saved picks…");
+            const changed = await loadFromAccount();
+            if (changed) { location.reload(); return; }
+            setSyncStatus("Your picks are saved to this account.", "success");
+        }
+
+        document.querySelectorAll("[data-account-mode]").forEach((button) =>
+            button.addEventListener("click", () => setMode(button.dataset.accountMode)));
+
+        el("account-form").addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const email = el("account-email").value.trim();
+            const password = el("account-password").value;
+            if (!email || !el("account-email").checkValidity()) { setStatus("Enter a valid email."); return; }
+            if (password.length < 6) { setStatus("Password needs at least 6 characters."); return; }
+            el("account-submit").disabled = true;
+            setStatus(mode === "login" ? "Logging in…" : "Creating your account…", "secondary");
+            try {
+                if (mode === "login") {
+                    const { data, error } = await db.auth.signInWithPassword({ email, password });
+                    if (error) throw error;
+                    await afterLogin(data.user);
+                } else {
+                    const { data, error } = await db.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } });
+                    if (error) throw error;
+                    if (data.session) await afterLogin(data.user);
+                    else { setMode("login"); setStatus("Almost done: check your email and click the confirmation link, then log in here.", "success"); }
+                }
+                el("account-password").value = "";
+            } catch (error) {
+                setStatus(friendly(error.message || String(error)));
+            } finally {
+                el("account-submit").disabled = false;
+            }
+        });
+
+        el("account-logout").addEventListener("click", async () => {
+            if (saveTimer) await saveNow();
+            await db.auth.signOut();
+            writeLocal({});  // don't leave this person's picks behind on a shared computer
+            location.reload();
+        });
+
+        // Already logged in from an earlier visit: pull the latest picks from the account
+        // (they may have changed on another device). Reload once if they did.
+        (async () => {
+            const { data: { session } } = await db.auth.getSession();
+            if (!session) { render(); return; }
+            user = session.user;
+            render();
+            try {
+                const changed = await loadFromAccount();
+                if (changed && !sessionStorage.getItem(RELOAD_FLAG)) {
+                    sessionStorage.setItem(RELOAD_FLAG, "1");
+                    location.reload();
+                    return;
+                }
+                sessionStorage.removeItem(RELOAD_FLAG);
+                setSyncStatus("Your picks are saved to this account.", "success");
+            } catch (error) {
+                setSyncStatus(`Couldn't load your saved picks: ${error.message}`, "danger");
+            }
+        })();
+        db.auth.onAuthStateChange((event, session) => {
+            if (event === "SIGNED_OUT") { user = null; render(); }
+            else if (session?.user && user && session.user.id === user.id) user = session.user;
+        });
+    })();
 </script>
 </body>
 </html>
