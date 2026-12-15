@@ -172,7 +172,10 @@ an unavailable or slow Sleeper API does not block Render's health check.
 - **Trade analyzer:** `Trade` keeps two `ArrayList<Player>` sides and loops over them to total
   each side's trade value. A player's trade value is their rating above
   `getReplacementRating()` (a waiver-level player at their position, overridden by
-  `Quarterback`, `Kicker`, and `Defense`), curved with `Math.pow(..., 1.5)` so stars count extra.
+  `Quarterback`, `Kicker`, and `Defense`), curved with `Math.pow(..., 1.5)` so stars count extra. `Trade.getReasons()` explains every
+  verdict in plain English, most important first: the value gap, who gets the best player, injured
+  players, hot or cold players (last 3 weeks vs the season), roster spots, positions changing hands,
+  and a bottom line. The API sends these as `reasons`.
 
 Ratings and weekly ranges are educational estimates based on public historical/current
 stats, not official projections or guarantees. The current public feed does not supply

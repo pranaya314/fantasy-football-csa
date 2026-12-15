@@ -249,6 +249,12 @@ public class ModelTests {
         require(twoForOne.getVerdict().equals("CLEAR LOSS"),
                 "Giving a star for two lesser players should be a clear loss.");
         require(twoForOne.getValueChange() < 0, "Losing value should be negative.");
+        require(String.join(" ", twoForOne.getReasons()).contains("drop 1 player"),
+                "A two-for-one trade should explain that you'd have to drop someone.");
+        require(twoForOne.getReasons().get(twoForOne.getReasons().size() - 1).startsWith("Bottom line"),
+                "Every trade explanation should end with a bottom line.");
+        require(new Trade(List.of(starter), List.of(twin), format).getReasons().get(0).startsWith("Both sides are worth about the same"),
+                "A fair trade should say both sides are worth about the same.");
         require(twoForOne.getSummary().contains("drop someone"),
                 "Getting more players than you give should mention roster space.");
         require(new Trade(List.of(starter, flex), List.of(star), format).getVerdict().equals("CLEAR WIN"),

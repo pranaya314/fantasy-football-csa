@@ -195,6 +195,10 @@
         .lineup-list { display:grid; gap:.55rem; }
         .tab-count { display:inline-block; min-width:1.4rem; margin-left:.25rem; padding:0 .4rem; border-radius:999px; background:rgba(255,255,255,.1); font-size:.72rem; text-align:center; }
         .tab-count:empty { display:none; }
+        .trade-why { margin-top:1rem; padding-top:.9rem; border-top:1px solid var(--line); }
+        .trade-reasons { margin:0; padding-left:1.1rem; display:grid; gap:.4rem; color:#d7dfea; font-size:.88rem; line-height:1.55; }
+        .trade-reasons li::marker { color:var(--muted); }
+        .trade-reasons li.bottom-line { list-style:none; margin-left:-1.1rem; margin-top:.3rem; color:#fff; font-weight:700; }
         .roster-summary { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin-bottom:1rem; }
         .roster-pos-group { margin-bottom:1.1rem; }
         .roster-pos-title { display:flex; justify-content:space-between; align-items:baseline; color:var(--muted); font-size:.72rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; margin:0 0 .45rem .2rem; }
@@ -1705,16 +1709,19 @@
             <div class="value-bar-track"><div class="value-bar" style="width:${Math.max(0.5, value / most * 100)}%" title="${label}: ${ratingText(value)} trade value"></div></div>
             <b>${ratingText(value)}</b>`;
         const sign = data.valueChange > 0 ? "+" : "";
+        // Older servers only send a one-line summary; newer ones send a list of reasons.
+        const reasons = Array.isArray(data.reasons) && data.reasons.length ? data.reasons : [data.summary];
         $("#trade-result").innerHTML = `<div class="trade-result-card">
             <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
                 <div>
                     <span class="verdict ${tradeVerdictClass(data.verdict)}">${esc(data.verdict)}</span>
                     <h3 class="fs-4 fw-bold mt-2 mb-1">${esc(headline)}</h3>
-                    <p class="takeaway m-0" style="min-height:0">${esc(data.summary)}</p>
                 </div>
                 <div class="text-end"><div class="trade-change">${sign}${ratingText(data.valueChange)}</div><div class="rating-label">VALUE FOR YOU</div></div>
             </div>
             <div class="value-bars">${bar("You give", data.give.totalValue)}${bar("You get", data.get.totalValue)}</div>
+            ${reasons.length ? `<div class="trade-why"><div class="rating-label mb-2">WHY</div>
+                <ul class="trade-reasons">${reasons.map((reason) => `<li class="${reason.startsWith("Bottom line") ? "bottom-line" : ""}">${esc(reason)}</li>`).join("")}</ul></div>` : ""}
         </div>`;
     }
 

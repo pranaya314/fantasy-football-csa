@@ -261,7 +261,12 @@ public class Main {
         StringBuilder json = new StringBuilder("{\"format\":\"").append(format.name())
                 .append("\",\"verdict\":\"").append(escape(trade.getVerdict()))
                 .append("\",\"summary\":\"").append(escape(trade.getSummary()))
-                .append("\",\"valueChange\":").append(number(trade.getValueChange()))
+                .append("\",\"reasons\":[");
+        List<String> reasons = trade.getReasons();
+        for (int i = 0; i < reasons.size(); i++) {
+            json.append(i == 0 ? "" : ",").append('"').append(escape(reasons.get(i))).append('"');
+        }
+        json.append("],\"valueChange\":").append(number(trade.getValueChange()))
                 .append(",\"give\":");
         appendTradeSide(json, give, trade.getGiveValue(), trade.getGiveRating(), format);
         json.append(",\"get\":");
