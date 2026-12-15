@@ -73,6 +73,8 @@ public final class EspnFeed {
         public final Map<String, double[]> expertRanks = new HashMap<>();
         /** Sleeper ID for each matched ESPN ID. */
         final Map<String, String> sleeperIds = new HashMap<>();
+        /** Sleeper IDs already matched, so two ESPN players never share one. */
+        private final java.util.Set<String> claimed = new java.util.HashSet<>();
         private int espnPlayers;
         private int unmatched;
         private int weeks;
@@ -301,10 +303,11 @@ public final class EspnFeed {
         result.espnPlayers++;
         String team = TEAMS.getOrDefault((int) PlayerDatabase.number(info.get("proTeamId"), 0.0), "FA");
         String sleeperId = matcher.match(espnId, PlayerDatabase.text(info.get("fullName"), ""), position, team);
-        if (sleeperId == null) {
+        if (sleeperId == null || result.claimed.contains(sleeperId)) {
             result.unmatched++;
             return leaderEntry;  // still counts on the leaderboard, as on ESPN
         }
+        result.claimed.add(sleeperId);
         result.sleeperIds.put(espnId, sleeperId);
 
         // ESPN's expert rankings for the coming week, keyed by week number; the consensus entry has averageRank.

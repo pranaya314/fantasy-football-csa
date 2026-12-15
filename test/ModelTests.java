@@ -29,6 +29,7 @@ public class ModelTests {
         testStatsSourceAndSnapshots();
         testEspnModeUsesEspnRanks();
         testLeaderboardRanksMatchEspn();
+        testFantasyPositions();
         System.out.println("All Java model tests passed.");
     }
 
@@ -497,6 +498,37 @@ public class ModelTests {
         require(matcher.match("4", "Josh Allen", "QB", "MIA") == null, "An unbreakable tie isn't guessed.");
         require(matcher.match("5", "Josh Allen", "RB", "BUF") == null, "The position has to match too.");
         require("BUF".equals(matcher.match("-16002", "Bills D/ST", "DEF", "BUF")), "Defenses match by team.");
+
+        // Sleeper swapped two players' ESPN IDs: the real names should win.
+        matcher.add("5094", "3915486", "Ryan Izzo", "TE", "SEA");
+        matcher.add("5133", "3122920", "Tyler Conklin", "TE", "DET");
+        require("5133".equals(matcher.match("3915486", "Tyler Conklin", "TE", "DET"))
+                && "5094".equals(matcher.match("3122920", "Ryan Izzo", "TE", "SEA")),
+                "A wrong stored ESPN ID loses to a clear match on the name.");
+        // A nickname with the ID stored still matches by ID.
+        matcher.add("5848", "4241372", "Marquise Brown", "WR", "FA");
+        require("5848".equals(matcher.match("4241372", "Hollywood Brown", "WR", "FA")), "The ID covers nicknames.");
+        // A nickname with no stored ID: same last name, position, and team.
+        matcher.add("8122", "", "Zonovan Knight", "RB", "ARI");
+        require("8122".equals(matcher.match("4427728", "Bam Knight", "RB", "ARI")),
+                "A nickname matches when only one player shares the last name, position, and team.");
+        matcher.add("900", "", "Al Smith", "WR", "NYJ");
+        matcher.add("901", "", "Bo Smith", "WR", "NYJ");
+        require(matcher.match("77", "Cy Smith", "WR", "NYJ") == null, "Two possible nicknames means no guess.");
+        // An inactive old record doesn't block the active player.
+        matcher.add("old", "", "Same Name", "WR", "FA", false);
+        matcher.add("new", "", "Same Name", "WR", "NYJ", true);
+        require("new".equals(matcher.match("88", "Same Name", "WR", "DAL")), "Active players come first.");
+    }
+
+    private static void testFantasyPositions() {
+        require("RB".equals(PlayerDatabase.fantasyPosition(Map.of("position", "FB", "fantasy_positions", List.of("RB")))),
+                "A fullback counts as an RB.");
+        require("WR".equals(PlayerDatabase.fantasyPosition(Map.of("position", "DB", "fantasy_positions", List.of("DB", "WR")))),
+                "A two-way player uses his first fantasy position.");
+        require("QB".equals(PlayerDatabase.fantasyPosition(Map.of("position", "QB"))), "Normal positions stay.");
+        require("OL".equals(PlayerDatabase.fantasyPosition(Map.of("position", "OL", "fantasy_positions", List.of("OL")))),
+                "Non-fantasy positions stay non-fantasy.");
     }
 
     private static void testStreamingArrayItems() {

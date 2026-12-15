@@ -280,11 +280,31 @@ public final class PlayerDatabase {
     }
 
     /** Records every fantasy-relevant Sleeper player so ESPN players can be matched to them. */
+    /**
+     * The position a player is used at in fantasy. Usually Sleeper's position, but fullbacks
+     * ("FB") count as RBs and two-way players (Travis Hunter is a "DB" who also plays WR) use
+     * their first fantasy position, the way ESPN lists them.
+     */
+    static String fantasyPosition(Map<String, Object> data) {
+        String position = text(data.get("position"), "");
+        if (POSITIONS.contains(position)) {
+            return position;
+        }
+        if (data.get("fantasy_positions") instanceof List<?> fantasyPositions) {
+            for (Object value : fantasyPositions) {
+                if (POSITIONS.contains(String.valueOf(value))) {
+                    return String.valueOf(value);
+                }
+            }
+        }
+        return position;
+    }
+
     static PlayerMatcher buildMatcher(String playerPayload) {
         PlayerMatcher matcher = new PlayerMatcher();
         JsonParser.forEachObjectEntry(playerPayload, (playerId, value) -> {
             Map<String, Object> data = object(value);
-            String position = text(data.get("position"), "");
+            String position = fantasyPosition(data);
             if (!POSITIONS.contains(position)) {
                 return;
             }
@@ -296,7 +316,8 @@ public final class PlayerDatabase {
             String espnText = espnId == null ? "" : espnId instanceof Double number
                     ? String.valueOf(number.longValue()) : String.valueOf(espnId).trim();
             matcher.add(playerId, espnText, name, position,
-                    text(data.get("team"), position.equals("DEF") ? playerId : "FA"));
+                    text(data.get("team"), position.equals("DEF") ? playerId : "FA"),
+                    !Boolean.FALSE.equals(data.get("active")));
         });
         return matcher;
     }
@@ -408,7 +429,7 @@ public final class PlayerDatabase {
         ArrayList<Player> result = new ArrayList<>();
         JsonParser.forEachObjectEntry(playerPayload, (playerId, playerValue) -> {
             Map<String, Object> data = object(playerValue);
-            String position = text(data.get("position"), "");
+            String position = fantasyPosition(data);
             // Team defenses may not carry an "active" flag, so only skip ones marked inactive.
             boolean active = position.equals("DEF")
                     ? !Boolean.FALSE.equals(data.get("active"))
