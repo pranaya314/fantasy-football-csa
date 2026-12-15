@@ -38,10 +38,10 @@ public class Main {
         server.start();
         System.out.println("Fantasy Football Rookie Rater listening on port " + port);
         System.out.println(database.getDataNote() + " Players loaded: " + database.size());
-        Thread initialRefresh = new Thread(database::refresh, "nfl-player-initial-refresh");
+        Thread initialRefresh = new Thread(Main::refreshSafely, "nfl-player-initial-refresh");
         initialRefresh.setDaemon(true);
         initialRefresh.start();
-        refreshExecutor.scheduleWithFixedDelay(database::refresh, 30, 30, TimeUnit.MINUTES);
+        refreshExecutor.scheduleWithFixedDelay(Main::refreshSafely, 30, 30, TimeUnit.MINUTES);
     }
 
     private static void handleRequest(HttpExchange exchange) throws IOException {
@@ -421,6 +421,18 @@ public class Main {
                     .append(",\"player\":");
             appendPlayer(json, player, format);
             json.append('}');
+        }
+    }
+
+    /**
+     * Runs a data refresh and logs anything that goes wrong. Without this, one crash (like running
+     * out of memory) would silently stop every later refresh.
+     */
+    private static void refreshSafely() {
+        try {
+            database.refresh();
+        } catch (Throwable problem) {
+            System.err.println("Data refresh crashed: " + problem);
         }
     }
 

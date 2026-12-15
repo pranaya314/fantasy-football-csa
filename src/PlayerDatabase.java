@@ -1,6 +1,4 @@
-import java.io.BufferedReader;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -33,7 +31,7 @@ public final class PlayerDatabase {
     private volatile PlayerSnapshot sleeper;
     /** ESPN's version of the players, or null until ESPN stats have loaded once. */
     private volatile PlayerSnapshot espn;
-    private volatile String espnNote = "ESPN stats load with the live data.";
+    private volatile String espnNote = "ESPN stats are still loading, so Sleeper's stats are showing for now.";
     private volatile String season = resolveSeason();
     private volatile int currentWeek = 1;
     private volatile String source = "Loading";
@@ -105,18 +103,17 @@ public final class PlayerDatabase {
         }
 
         Collections.sort(loadedPlayers);
-        PlayerSnapshot loadedSleeper = new PlayerSnapshot(
-                StatsSource.SLEEPER, loadedPlayers, loadedTargets, loadedTrending);
-        if (playerPayload != null) {
-            refreshEspn(playerPayload, loadedSeason, lastCompletedWeek, trendingJson);
-        }
+        // Publish Sleeper's data first so the site works right away, then load ESPN's.
         matchups = loadedMatchups != null ? loadedMatchups : Matchups.empty(week);
-        sleeper = loadedSleeper;
+        sleeper = new PlayerSnapshot(StatsSource.SLEEPER, loadedPlayers, loadedTargets, loadedTrending);
         season = loadedSeason;
         currentWeek = week;
         source = loadedSource;
         dataNote = note;
         loading = false;
+        if (playerPayload != null) {
+            refreshEspn(playerPayload, loadedSeason, lastCompletedWeek, trendingJson);
+        }
     }
 
     /**
@@ -139,8 +136,9 @@ public final class PlayerDatabase {
                     + " players: ESPN's " + EspnFeed.TOP_PLAYERS + " most-rostered players plus every kicker and defense.";
             System.out.println("ESPN stats loaded: " + result.getEspnPlayers() + " ESPN players, "
                     + result.getMatched() + " matched, " + result.getUnmatched() + " unmatched.");
-        } catch (Exception exception) {
-            System.err.println("ESPN stats unavailable: " + exception.getMessage());
+        } catch (Exception | OutOfMemoryError exception) {
+            // Running out of memory here only costs ESPN's stats; Sleeper's keep working.
+            System.err.println("ESPN stats unavailable: " + exception);
             espnNote = espn != null
                     ? "ESPN refresh failed; showing the last ESPN stats."
                     : "ESPN stats couldn't be loaded, so Sleeper's stats are showing.";
@@ -579,15 +577,10 @@ public final class PlayerDatabase {
             if (status < 200 || status >= 300) {
                 throw new IllegalStateException("Data API returned HTTP " + status + ".");
             }
-            StringBuilder body = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    body.append(line);
-                }
+            // One byte array and one String: fewer copies in memory than building it line by line.
+            try (InputStream body = stream) {
+                return new String(body.readAllBytes(), StandardCharsets.UTF_8);
             }
-            return body.toString();
         } finally {
             connection.disconnect();
         }
