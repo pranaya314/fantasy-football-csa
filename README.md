@@ -115,9 +115,13 @@ an unavailable or slow Sleeper API does not block Render's health check.
   `ratings["0"].positionalRanking` isn't used because it lags behind, especially for kickers and
   defenses.) ESPN mode also adds ESPN experts' consensus rank for the coming week
   (`rankings[week]`, `averageRank`). Ranks update with every 30-minute refresh. The board's
-  default "Rank" sort lists each position in rank order (and everyone by season points). `PlayerMatcher` matches each ESPN player to the Sleeper player by ESPN ID,
-  then by name and position (team breaks ties), and defenses by team, so photos, saved rosters, and
-  trades work with either source. The player list, NFL schedule, matchup data, and waiver-wire
+  default "Rank" sort lists each position in rank order (and everyone by season points).
+  `PlayerMatcher` matches each ESPN player to the Sleeper player by ESPN ID, then by name and
+  position (team breaks ties), then by nickname (same last name, position, and team, like ESPN's
+  "Bam Knight" for Zonovan Knight), and defenses by team, so photos, saved rosters, and trades
+  work with either source. Sleeper's stored ESPN ID is sometimes wrong (it gave Tyler Conklin's
+  to Ryan Izzo), so an ID match loses to a clear match on the real name. Fullbacks ("FB") count as
+  RBs and two-way players (Travis Hunter, a "DB") use their fantasy position, as on ESPN. The player list, NFL schedule, matchup data, and waiver-wire
   trending adds always come from Sleeper. If ESPN can't be reached, the site shows Sleeper's stats
   with a note.
 - **Typo-tolerant search:** `NameSearch` finds players by initials ("JSN"), ignores punctuation
