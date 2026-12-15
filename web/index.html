@@ -291,6 +291,7 @@
                 <h1>Know the player.<br><span>Make the move.</span></h1>
                 <p class="hero-copy mt-3 mb-0">One clear rating, a plain-English scout read, and the signal behind the swing. Start simple; dig into the numbers when you’re ready.</p>
                 <div class="stats-note mt-3" id="stats-note" role="status"></div>
+                <div class="stats-note warning mt-2 d-none" id="loading-note" role="status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span><span>Loading this week's players and stats… this takes about a minute after the site wakes up. The page updates by itself.</span></div>
             </div>
             <div class="col-lg-4 d-flex flex-wrap gap-2 justify-content-lg-end">
                 <span class="stat-chip"><i class="bi bi-people me-1"></i><b id="player-count">—</b> players</span>
@@ -714,6 +715,28 @@
     const playerIndex = new Map();
     const indexPlayers = (players) => players.forEach((player) => playerIndex.set(player.id, player));
 
+    // ---- While the server is still loading ----------------------------------------------
+    // After the server starts (a new deploy, or Render waking it up after a quiet spell) it takes
+    // about a minute to download every player. Until then it only has a few sample players, so a
+    // search would wrongly say "No players found" and the week would read 1.
+    let serverLoading = false;
+    const weekText = (week) => serverLoading ? "—" : week;
+    const LOADING_SEARCH_ROW = `<div class="list-group-item trade-option muted search-loading" role="status">
+        <span class="spinner-border spinner-border-sm text-success me-2" aria-hidden="true"></span>
+        Loading players… this can take up to a minute when the site has just woken up.</div>`;
+    /**
+     * Shows the spinner row in a search box while the server is loading, and tries the same search
+     * again in 3 seconds. Returns true when it did (the caller then stops), false when data is ready.
+     */
+    function showSearchLoading(data, results, retry) {
+        if (!data.loading) return false;
+        results.innerHTML = LOADING_SEARCH_ROW;
+        results.classList.remove("d-none");
+        window.clearTimeout(results.loadingRetry);
+        results.loadingRetry = window.setTimeout(retry, 3000);
+        return true;
+    }
+
     let liveDataRetryTimer;
 
     async function refreshPlayers({ quiet = false } = {}) {
@@ -734,7 +757,9 @@
             state.page = 1;
             $("#player-count").textContent = data.count.toLocaleString();
             $("#season-label").textContent = data.season;
-            $("#week-label").textContent = data.week;
+            serverLoading = Boolean(data.loading);
+            $("#loading-note").classList.toggle("d-none", !serverLoading);
+            $("#week-label").textContent = weekText(data.week);
             const isLive = data.source === "Sleeper";
             $("#connection").className = `badge rounded-pill ${isLive ? "text-bg-success" : "text-bg-warning"}`;
             $("#connection").innerHTML = isLive
@@ -753,7 +778,8 @@
             // The server shows sample players until its first live load finishes,
             // so keep checking every 10 seconds instead of waiting 15 minutes.
             if (data.loading) {
-                liveDataRetryTimer = window.setTimeout(() => refreshPlayers({ quiet: true }), 10 * 1000);
+                // Check again every 3 seconds so the page catches up as soon as the data is ready.
+                liveDataRetryTimer = window.setTimeout(() => refreshPlayers({ quiet: true }), 3 * 1000);
             }
             if (state.view === "waivers") refreshWaivers();
             if (state.view === "trade" && (trade.give.length || trade.get.length)) analyzeTrade();
@@ -831,7 +857,9 @@
         $("#result-count").textContent = `${shown.length} of ${players.length} players`;
         $("#load-more").classList.toggle("d-none", shown.length >= players.length);
         if (!shown.length) {
-            $("#player-grid").innerHTML = '<div class="col-12"><div class="alert alert-secondary">No players match these filters.</div></div>';
+            $("#player-grid").innerHTML = serverLoading
+                ? '<div class="loading col-12"><div class="text-center"><div class="spinner-border spinner-border-sm text-success mb-3"></div><div>Loading players… one moment.</div></div></div>'
+                : '<div class="col-12"><div class="alert alert-secondary">No players match these filters.</div></div>';
             return;
         }
         $("#player-grid").innerHTML = shown.map((player, index) => {
@@ -1033,7 +1061,7 @@
             if (!response.ok) throw new Error(data.error || `Lineup check returned HTTP ${response.status}`);
             indexPlayers(data.calls.filter((call) => call.player).map((call) => call.player));
             renderRosterChips();
-            $("#startsit-week").textContent = data.week;
+            $("#startsit-week").textContent = weekText(data.week);
             const row = (call) => {
                 const player = call.player;
                 const bench = call.call === "BENCH";
@@ -1087,7 +1115,7 @@
             const response = await fetch(apiUrl("/api/startsit", new URLSearchParams({ format: $("#format").value, limit: "40" })));
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || `Start list returned HTTP ${response.status}`);
-            $("#startsit-week").textContent = data.week;
+            $("#startsit-week").textContent = weekText(data.week);
             indexPlayers(data.starts.map((call) => call.player));
             weeklyStarts = data.starts;
             weeklyStarts.waiting = data.source !== "Sleeper";
@@ -1147,7 +1175,7 @@
             const call = data.advice;
             const player = call.player;
             indexPlayers([player]);
-            $("#startsit-week").textContent = data.week;
+            $("#startsit-week").textContent = weekText(data.week);
             const injury = player.injuryStatus ? `<span class="badge text-bg-warning ms-1">${esc(player.injuryStatus)}</span>` : "";
             const weekRank = call.weekRank ? `<span class="fact-chip">${esc(player.position)}${call.weekRank} this week</span>` : "";
             const expertRank = player.expertRank ? `<span class="fact-chip"><i class="bi bi-people"></i>ESPN experts: ${esc(player.position)}${player.expertRank}</span>` : "";
@@ -1182,6 +1210,7 @@
                 const response = await fetch(apiUrl("/api/players", new URLSearchParams({ q: text, limit: "8", format: $("#format").value })));
                 const data = await response.json();
                 if (input.value.trim() !== text) return;
+                if (showSearchLoading(data, results, search)) return;
                 indexPlayers(data.players || []);
                 const options = data.players || [];
                 results.innerHTML = options.length
@@ -1237,6 +1266,7 @@
                 const response = await fetch(apiUrl("/api/players", new URLSearchParams({ q: text, limit: "8", format: $("#format").value })));
                 const data = await response.json();
                 if (input.value.trim() !== text) return;
+                if (showSearchLoading(data, results, search)) return;
                 indexPlayers(data.players || []);
                 const options = (data.players || []).filter((player) => !roster.includes(player.id));
                 results.innerHTML = options.length
@@ -1481,7 +1511,7 @@
             const data = await response.json();
             if (request !== liveRequest) return;
             if (!response.ok) throw new Error(data.error || `Live stats returned HTTP ${response.status}`);
-            $("#live-week").textContent = data.week;
+            $("#live-week").textContent = weekText(data.week);
             $("#live-updated").textContent = `Updated ${new Date(data.updatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" })}`;
             $("#live-note").innerHTML = data.note
                 ? `<div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle me-1"></i>${esc(data.note)}</div>` : "";
@@ -1519,6 +1549,7 @@
                 const response = await fetch(apiUrl("/api/players", new URLSearchParams({ q: text, limit: "8" })));
                 const data = await response.json();
                 if (input.value.trim() !== text) return;
+                if (showSearchLoading(data, results, search)) return;
                 indexPlayers(data.players || []);
                 const options = data.players || [];
                 results.innerHTML = options.length
@@ -1699,6 +1730,7 @@
             const response = await fetch(apiUrl("/api/players", query));
             const data = await response.json();
             if (input.value.trim() !== text) return;
+            if (showSearchLoading(data, results, () => searchTradePlayers(side))) return;
             indexPlayers(data.players || []);
             const taken = new Set([...trade.give, ...trade.get]);
             const options = (data.players || []).filter((player) => !taken.has(player.id));
