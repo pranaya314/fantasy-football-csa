@@ -193,6 +193,25 @@
         .lineup-score small { color:#c2cddd; font-size:.66rem; }
         .lineup-note { grid-area:note; margin:0; color:#d7dfea; font-size:.8rem; line-height:1.5; }
         .lineup-list { display:grid; gap:.55rem; }
+        .tab-count { display:inline-block; min-width:1.4rem; margin-left:.25rem; padding:0 .4rem; border-radius:999px; background:rgba(255,255,255,.1); font-size:.72rem; text-align:center; }
+        .tab-count:empty { display:none; }
+        .roster-summary { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin-bottom:1rem; }
+        .roster-pos-group { margin-bottom:1.1rem; }
+        .roster-pos-title { display:flex; justify-content:space-between; align-items:baseline; color:var(--muted); font-size:.72rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; margin:0 0 .45rem .2rem; }
+        .roster-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:.9rem; align-items:center; background:linear-gradient(155deg, var(--card-hi), var(--card)); border:1px solid var(--line); border-radius:14px; padding:.7rem .8rem; cursor:pointer; }
+        .roster-row + .roster-row { margin-top:.5rem; }
+        .roster-row.bench { background:#0c121d; }
+        .roster-row:focus-visible { outline:2px solid #f9a8d4; outline-offset:2px; }
+        .roster-row .lineup-score { text-align:right; min-width:5.5rem; }
+        .roster-remove { display:inline-flex; align-items:center; gap:.35rem; border:1px solid rgba(248,113,113,.35); color:#fca5a5; background:transparent; border-radius:10px; padding:.4rem .7rem; font-size:.8rem; font-weight:700; }
+        .roster-remove:hover, .roster-remove:focus-visible { background:rgba(248,113,113,.14); color:#fff; border-color:#f87171; }
+        .roster-undo { display:flex; justify-content:space-between; align-items:center; gap:.75rem; background:#172235; border:1px solid var(--line); border-radius:12px; padding:.55rem .8rem; margin-bottom:1rem; font-size:.85rem; }
+        .roster-undo.d-none { display:none!important; }
+        @media (max-width: 575.98px) {
+            .roster-row { grid-template-columns:minmax(0,1fr) auto; }
+            .roster-row .roster-remove-wrap { grid-column:1 / -1; }
+            .roster-row .roster-remove { width:100%; justify-content:center; }
+        }
         .calls-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:.65rem; }
         @media (max-width: 991px) { .calls-grid { grid-template-columns:1fr; } }
         .advice-box { border-color:rgba(209,37,143,.45); }
@@ -318,11 +337,37 @@
 
     <div class="view-tabs flex-wrap" role="tablist" aria-label="Views">
         <button class="view-tab active" data-view="board" role="tab" aria-selected="true"><i class="bi bi-grid-3x3-gap me-1"></i>Player board</button>
+        <button class="view-tab" data-view="roster" role="tab" aria-selected="false"><i class="bi bi-people me-1"></i>My roster <span class="tab-count" id="roster-tab-count"></span></button>
         <button class="view-tab" data-view="waivers" role="tab" aria-selected="false"><i class="bi bi-arrow-repeat me-1"></i>Waiver wire</button>
         <button class="view-tab" data-view="trade" role="tab" aria-selected="false"><i class="bi bi-arrow-left-right me-1"></i>Trade analyzer</button>
         <button class="view-tab" data-view="startsit" role="tab" aria-selected="false"><i class="bi bi-clipboard-check me-1"></i>Start / Sit</button>
         <button class="view-tab" data-view="live" role="tab" aria-selected="false"><i class="bi bi-broadcast me-1"></i>Live</button>
     </div>
+
+    <section id="roster-view" class="d-none" aria-label="My roster">
+        <div class="section-head flex-wrap">
+            <div>
+                <div class="eyebrow mb-1">My roster</div>
+                <h2>Your team <span class="muted fs-6 fw-semibold" id="myroster-count">0 of 20</span></h2>
+                <div class="waiver-legend mt-1">Everyone on your fantasy team, grouped by position, with this week's start or bench call. Click a player for their stats.</div>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <button class="btn btn-sm btn-outline-light" id="myroster-startsit"><i class="bi bi-clipboard-check me-1"></i>Full start / sit</button>
+                <button class="btn btn-sm btn-outline-light" id="myroster-clear"><i class="bi bi-trash3 me-1"></i>Clear roster</button>
+            </div>
+        </div>
+        <div class="trade-side mb-3">
+            <div class="trade-search mb-0" id="myroster-search-wrap">
+                <input class="form-control form-control-lg" id="myroster-search" type="search" placeholder="Add a player to your roster, like JSN…" autocomplete="off" aria-label="Search for a player to add to your roster">
+                <div class="list-group trade-results d-none" id="myroster-results"></div>
+            </div>
+            <div class="muted small mt-2 d-none" id="myroster-full">Your roster is full (20 players). Remove someone to add another.</div>
+        </div>
+        <div class="roster-undo d-none" id="myroster-undo" role="status"></div>
+        <div class="roster-summary" id="myroster-summary"></div>
+        <div id="myroster-list" aria-live="polite"></div>
+        <p class="footer-note mt-2 mb-0" id="myroster-note"></p>
+    </section>
 
     <section id="live-view" class="d-none" aria-label="Live game day">
         <div class="section-head flex-wrap">
@@ -404,7 +449,7 @@
             </div>
             <div id="roster-chips" class="d-flex flex-wrap gap-2 mb-2"></div>
             <div id="lineup-result"></div>
-            <p class="footer-note mt-2 mb-0">Your roster is saved in this browser. Lineup: QB, 2 RB, 2 WR, TE, FLEX (RB/WR/TE), K, DEF, filled with the best projections this week.</p>
+            <p class="footer-note mt-2 mb-0">See and edit your whole team on the My roster tab. Lineup: QB, 2 RB, 2 WR, TE, FLEX (RB/WR/TE), K, DEF, filled with the best projections this week.</p>
         </div>
     </section>
 
@@ -710,6 +755,7 @@
             if (state.view === "waivers") refreshWaivers();
             if (state.view === "trade" && (trade.give.length || trade.get.length)) analyzeTrade();
             if (state.view === "startsit") refreshStartSit();
+            if (state.view === "roster") refreshMyRoster();
             if (state.view === "live") refreshLive();
         } catch (error) {
             $("#connection").className = "badge rounded-pill text-bg-danger";
@@ -917,13 +963,14 @@
     function setView(view) {
         state.view = view;
         $("#board-view").classList.toggle("d-none", view !== "board");
+        $("#roster-view").classList.toggle("d-none", view !== "roster");
         $("#waiver-view").classList.toggle("d-none", view !== "waivers");
         $("#trade-view").classList.toggle("d-none", view !== "trade");
         $("#startsit-view").classList.toggle("d-none", view !== "startsit");
         $("#live-view").classList.toggle("d-none", view !== "live");
         // Sorting only applies to the board; search and position filters don't apply to
         // trades, start/sit, or live, which have their own player search.
-        const ownSearch = view === "trade" || view === "startsit" || view === "live";
+        const ownSearch = view === "trade" || view === "startsit" || view === "live" || view === "roster";
         $("#sort-col").classList.toggle("d-none", view !== "board");
         $("#search-col").classList.toggle("d-none", ownSearch);
         $("#position-filters").classList.toggle("d-none", ownSearch);
@@ -932,6 +979,7 @@
             tab.classList.toggle("active", active);
             tab.setAttribute("aria-selected", String(active));
         });
+        if (view === "roster") refreshMyRoster();
         if (view === "waivers") refreshWaivers();
         if (view === "trade") analyzeTrade();
         if (view === "startsit") refreshStartSit();
@@ -954,6 +1002,8 @@
         store.set("rookieRater.roster", roster);
         renderRosterChips();
         refreshLineup();
+        updateRosterTabCount();
+        if (state.view === "roster") refreshMyRoster();
     }
 
     function renderRosterChips() {
@@ -1174,8 +1224,8 @@
         });
     })();
 
-    (() => {
-        const input = $("#roster-search"), results = $("#roster-results");
+    /** A player search box that adds the picked player to the roster (Start / Sit and My roster tabs). */
+    function attachRosterSearch(input, results) {
         let timer;
         const search = async () => {
             const text = input.value.trim();
@@ -1218,6 +1268,10 @@
             input.focus();
         });
         input.addEventListener("blur", () => window.setTimeout(() => results.classList.add("d-none"), 120));
+    }
+    attachRosterSearch($("#roster-search"), $("#roster-results"));
+    attachRosterSearch($("#myroster-search"), $("#myroster-results"));
+    (() => {
         $("#roster-chips").addEventListener("click", (event) => {
             const remove = event.target.closest("[data-roster-remove]");
             if (!remove) return;
@@ -1226,6 +1280,135 @@
         });
         $("#roster-clear").addEventListener("click", () => { roster = []; saveRoster(); });
     })();
+
+    // ---- My roster ----------------------------------------------------------------------
+    const ROSTER_POSITIONS = ["QB", "RB", "WR", "TE", "K", "DEF"];
+    let myRosterRequest = 0;
+    let myRosterCalls = new Map();   // player id -> this week's lineup call (slot, projection, opponent)
+    let lastRemoved = null;          // { id, index, name } for Undo
+    let undoTimer;
+    let clearArmed = false;
+
+    function updateRosterTabCount() {
+        $("#roster-tab-count").textContent = roster.length ? String(roster.length) : "";
+    }
+    updateRosterTabCount();
+
+    /** Loads this week's start/bench call for everyone on the roster, then draws the list. */
+    async function refreshMyRoster() {
+        renderMyRoster();
+        if (!roster.length) return;
+        const request = ++myRosterRequest;
+        try {
+            const response = await fetch(apiUrl("/api/lineup", new URLSearchParams({ ids: roster.join(","), format: $("#format").value })));
+            const data = await response.json();
+            if (request !== myRosterRequest) return;
+            if (!response.ok) throw new Error(data.error || `Lineup check returned HTTP ${response.status}`);
+            myRosterCalls = new Map();
+            data.calls.filter((call) => call.player).forEach((call) => myRosterCalls.set(call.player.id, call));
+            indexPlayers(data.calls.filter((call) => call.player).map((call) => call.player));
+            renderMyRoster(data);
+        } catch (error) {
+            if (request === myRosterRequest) $("#myroster-note").textContent = `Couldn't load this week's calls: ${error.message}`;
+        }
+    }
+
+    function renderMyRoster(lineup) {
+        const full = roster.length >= MAX_ROSTER;
+        $("#myroster-count").textContent = `${roster.length} of ${MAX_ROSTER}`;
+        $("#myroster-search-wrap").classList.toggle("d-none", full);
+        $("#myroster-full").classList.toggle("d-none", !full);
+        $("#myroster-clear").disabled = !roster.length;
+        $("#myroster-startsit").disabled = !roster.length;
+        if (!roster.length) {
+            $("#myroster-summary").innerHTML = "";
+            $("#myroster-note").textContent = "";
+            $("#myroster-list").innerHTML = '<div class="trade-empty">Your roster is empty. Search above, or open any player and tap <b>My roster</b>, to add the players on your fantasy team.</div>';
+            return;
+        }
+        const players = roster.map((id) => playerIndex.get(id)).filter(Boolean);
+        const counts = ROSTER_POSITIONS.map((pos) => [pos, players.filter((player) => player.position === pos).length]);
+        const starters = [...myRosterCalls.values()].filter((call) => call.call !== "BENCH" && roster.includes(call.player.id));
+        const total = starters.reduce((sum, call) => sum + call.projected, 0);
+        $("#myroster-summary").innerHTML = counts.map(([pos, count]) =>
+            `<span class="stat-chip"><b>${count}</b> ${pos}</span>`).join("")
+            + (starters.length ? `<span class="stat-chip"><i class="bi bi-graph-up me-1"></i>Lineup projection <b>${ratingText(total)}</b></span>` : "");
+        const row = (player) => {
+            const call = myRosterCalls.get(player.id);
+            const bench = call && call.call === "BENCH";
+            const injury = player.injuryStatus ? `<span class="badge text-bg-warning ms-1">${esc(player.injuryStatus)}</span>` : "";
+            const status = call
+                ? `<b>${ratingText(call.projected)}</b><small>projected</small><div class="mt-1"><span class="verdict ${bench ? "verdict-bench" : "verdict-start"}">${bench ? "BENCH" : `START · ${esc(call.slot)}`}</span></div>`
+                : `<b>${ratingText(player.rating)}</b><small>rating</small>`;
+            return `<div class="roster-row ${bench ? "bench" : ""}" data-player="${esc(player.id)}" tabindex="0" role="button" aria-label="Open stats for ${esc(player.name)}">
+                <div class="player-info">${playerAvatar(player, "sm")}
+                    <div><div class="chip-name">${esc(player.name)}</div><div class="player-meta">${esc(player.position)} · ${esc(player.team)}${rankChip(player)}${injury}</div>
+                        ${call ? `<div class="advice-facts">${matchupChips(call)}</div>` : ""}</div>
+                </div>
+                <div class="lineup-score">${status}</div>
+                <div class="roster-remove-wrap"><button type="button" class="roster-remove" data-roster-drop="${esc(player.id)}" aria-label="Remove ${esc(player.name)} from your roster"><i class="bi bi-person-dash"></i><span>Remove</span></button></div>
+            </div>`;
+        };
+        const waiting = roster.length - players.length;
+        $("#myroster-list").innerHTML = ROSTER_POSITIONS.map((pos) => {
+            const group = players.filter((player) => player.position === pos);
+            if (!group.length) return "";
+            return `<div class="roster-pos-group"><div class="roster-pos-title"><span>${pos === "DEF" ? "Defense" : pos === "K" ? "Kicker" : pos}</span><span>${group.length}</span></div>${group.map(row).join("")}</div>`;
+        }).join("") + (waiting ? `<div class="trade-empty">Loading ${waiting} more player${waiting === 1 ? "" : "s"}…</div>` : "");
+        $("#myroster-note").textContent = lineup && lineup.missing
+            ? `${lineup.missing} saved player${lineup.missing === 1 ? " is" : "s are"} no longer in the feed.`
+            : "Saved in this browser, and to your account when you're logged in.";
+        loadHeadshots($("#myroster-list"));
+    }
+
+    function showUndo() {
+        window.clearTimeout(undoTimer);
+        if (!lastRemoved) { $("#myroster-undo").classList.add("d-none"); return; }
+        $("#myroster-undo").innerHTML = `<span>Removed <b>${esc(lastRemoved.name)}</b> from your roster.</span><button type="button" class="btn btn-sm btn-outline-light" id="myroster-undo-btn"><i class="bi bi-arrow-counterclockwise me-1"></i>Undo</button>`;
+        $("#myroster-undo").classList.remove("d-none");
+        undoTimer = window.setTimeout(() => { lastRemoved = null; showUndo(); }, 8000);
+    }
+
+    $("#myroster-list").addEventListener("click", (event) => {
+        const drop = event.target.closest("[data-roster-drop]");
+        if (!drop) return;
+        const id = drop.dataset.rosterDrop;
+        const index = roster.indexOf(id);
+        if (index < 0) return;
+        const player = playerIndex.get(id);
+        lastRemoved = { id, index, name: player ? player.name : "Player" };
+        roster = roster.filter((rosterId) => rosterId !== id);
+        myRosterCalls.delete(id);
+        saveRoster();
+        showUndo();
+    });
+    $("#myroster-undo").addEventListener("click", (event) => {
+        if (!event.target.closest("#myroster-undo-btn") || !lastRemoved) return;
+        if (!roster.includes(lastRemoved.id) && roster.length < MAX_ROSTER) roster.splice(lastRemoved.index, 0, lastRemoved.id);
+        lastRemoved = null;
+        showUndo();
+        saveRoster();
+    });
+    $("#myroster-clear").addEventListener("click", () => {
+        // Two taps so a whole team isn't wiped by accident.
+        if (!clearArmed) {
+            clearArmed = true;
+            $("#myroster-clear").innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>Tap again to clear all';
+            window.setTimeout(() => {
+                clearArmed = false;
+                $("#myroster-clear").innerHTML = '<i class="bi bi-trash3 me-1"></i>Clear roster';
+            }, 4000);
+            return;
+        }
+        clearArmed = false;
+        $("#myroster-clear").innerHTML = '<i class="bi bi-trash3 me-1"></i>Clear roster';
+        lastRemoved = null;
+        showUndo();
+        roster = [];
+        myRosterCalls = new Map();
+        saveRoster();
+    });
+    $("#myroster-startsit").addEventListener("click", () => setView("startsit"));
 
     // ---- Live game day ----------------------------------------------------------------
     // Players being followed live, saved in this browser. Their numbers come from ESPN.
@@ -1580,7 +1763,7 @@
         $("#detail-roster-add").disabled = true;
         // A disabled button drops focus, which would stop Escape from closing the window.
         $("#playerModal .btn-close").focus();
-        $("#detail-trade-note").textContent = "Added to your roster. See the Start / Sit tab.";
+        $("#detail-trade-note").textContent = "Added to your roster. See the My roster tab.";
     });
     // "Add to trade" buttons in the player detail window
     document.querySelectorAll("[data-trade-add]").forEach((button) => {
@@ -1761,9 +1944,9 @@
         if (detailPlayer && $("#playerModal").classList.contains("show")) drawWeekChart(detailPlayer);
     });
     // Click or press Enter on a player card or waiver row to open its details.
-    ["#player-grid", "#waiver-list", "#trade-give", "#trade-get", "#lineup-result", "#calls-start"].forEach((selector) => {
+    ["#player-grid", "#waiver-list", "#trade-give", "#trade-get", "#lineup-result", "#calls-start", "#myroster-list"].forEach((selector) => {
         $(selector).addEventListener("click", (event) => {
-            if (event.target.closest("[data-compare], [data-remove]")) return;
+            if (event.target.closest("[data-compare], [data-remove], [data-roster-drop]")) return;
             const card = event.target.closest("[data-player]");
             if (card) openPlayer(card.dataset.player);
         });
