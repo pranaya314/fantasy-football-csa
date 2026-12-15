@@ -202,14 +202,16 @@
         .roster-row + .roster-row { margin-top:.5rem; }
         .roster-row.bench { background:#0c121d; }
         .roster-row:focus-visible { outline:2px solid #f9a8d4; outline-offset:2px; }
-        .roster-row .lineup-score { text-align:right; min-width:5.5rem; }
+        .roster-row .lineup-score { grid-area:auto; text-align:right; min-width:5.5rem; }
+        .roster-row .player-info { grid-area:auto; min-width:0; }
+        .roster-summary .stat-chip.missing { border-color:rgba(251,191,36,.45); color:#fcd34d; }
         .roster-remove { display:inline-flex; align-items:center; gap:.35rem; border:1px solid rgba(248,113,113,.35); color:#fca5a5; background:transparent; border-radius:10px; padding:.4rem .7rem; font-size:.8rem; font-weight:700; }
         .roster-remove:hover, .roster-remove:focus-visible { background:rgba(248,113,113,.14); color:#fff; border-color:#f87171; }
         .roster-undo { display:flex; justify-content:space-between; align-items:center; gap:.75rem; background:#172235; border:1px solid var(--line); border-radius:12px; padding:.55rem .8rem; margin-bottom:1rem; font-size:.85rem; }
         .roster-undo.d-none { display:none!important; }
         @media (max-width: 575.98px) {
             .roster-row { grid-template-columns:minmax(0,1fr) auto; }
-            .roster-row .roster-remove-wrap { grid-column:1 / -1; }
+            .roster-row .roster-remove-wrap { grid-column:1 / -1; grid-row:auto; }
             .roster-row .roster-remove { width:100%; justify-content:center; }
         }
         .calls-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:.65rem; }
@@ -1331,7 +1333,7 @@
         const starters = [...myRosterCalls.values()].filter((call) => call.call !== "BENCH" && roster.includes(call.player.id));
         const total = starters.reduce((sum, call) => sum + call.projected, 0);
         $("#myroster-summary").innerHTML = counts.map(([pos, count]) =>
-            `<span class="stat-chip"><b>${count}</b> ${pos}</span>`).join("")
+            `<span class="stat-chip${count ? "" : " missing"}" title="${count ? "" : `No ${pos} yet: your lineup needs one`}"><b>${count}</b> ${pos}</span>`).join("")
             + (starters.length ? `<span class="stat-chip"><i class="bi bi-graph-up me-1"></i>Lineup projection <b>${ratingText(total)}</b></span>` : "");
         const row = (player) => {
             const call = myRosterCalls.get(player.id);
