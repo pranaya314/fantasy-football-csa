@@ -71,6 +71,23 @@ To run the server against local mocks, set `SLEEPER_API_URL`, `SLEEPER_SCHEDULE_
 SLEEPER_SCHEDULE_URL=http://localhost:9000/schedule ESPN_API_URL=http://localhost:9000/espn
 ESPN_SCOREBOARD_URL=http://localhost:9000/scoreboard java -cp out Main`).
 
+## Accounts (Supabase)
+
+The **Log in** button in the top bar lets people create an account with an email and password.
+While logged in, the roster, Live list, scoring format, stats source, and last Start / Sit player
+save to their account automatically, so they come back on any device. Logging out clears them from
+that browser. Without an account, the site still remembers these in the browser as before.
+
+Accounts use [Supabase](https://supabase.com) (free plan), which handles sign-up, log-in, and
+password hashing. The website talks to Supabase directly; the Java server is unchanged. Each
+account has one row in the `user_data` table (`user_id`, `data` as JSON, `updated_at`), and Row
+Level Security policies only let a logged-in user read or change their own row. The project URL
+and publishable key in `web/index.html` are safe to be public because of those policies.
+Email confirmation is turned off in Supabase so new accounts can log in right away.
+
+Note: Supabase pauses free projects after about a week with no activity. If log-in stops
+working, open the project in the Supabase dashboard and restore it.
+
 ## Render deployment
 
 Create a Render Web Service from this repository and choose **Docker**. The included
