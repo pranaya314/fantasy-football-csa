@@ -197,6 +197,7 @@ public final class PlayerDatabase {
     private static Matchups loadMatchups(String season, int week,
             Map<String, double[]> allowedTotals, Map<String, Integer> allowedGames) {
         Map<String, Matchups.Game> games = new HashMap<>();
+        Map<Integer, Map<String, Matchups.Game>> laterGames = new HashMap<>();
         Set<String> scheduledTeams = new HashSet<>();
         try {
             Object schedule = fetchJson(SCHEDULE_API + "/" + season);
@@ -210,18 +211,23 @@ public final class PlayerDatabase {
                     }
                     scheduledTeams.add(home);
                     scheduledTeams.add(away);
-                    if ((int) number(game.get("week"), 0.0) == week) {
-                        String date = text(game.get("date"), "");
-                        String status = text(game.get("status"), "");
+                    int gameWeek = (int) number(game.get("week"), 0.0);
+                    String date = text(game.get("date"), "");
+                    String status = text(game.get("status"), "");
+                    if (gameWeek == week) {
                         games.put(home, new Matchups.Game(away, true, date, status));
                         games.put(away, new Matchups.Game(home, false, date, status));
+                    } else if (gameWeek > week) {
+                        Map<String, Matchups.Game> weekGames = laterGames.computeIfAbsent(gameWeek, w -> new HashMap<>());
+                        weekGames.put(home, new Matchups.Game(away, true, date, status));
+                        weekGames.put(away, new Matchups.Game(home, false, date, status));
                     }
                 }
             }
         } catch (Exception exception) {
             System.err.println("NFL schedule unavailable: " + exception.getMessage());
         }
-        return new Matchups(week, games, scheduledTeams, allowedTotals, allowedGames);
+        return new Matchups(week, games, scheduledTeams, allowedTotals, allowedGames, laterGames);
     }
 
     /** 1 = best at the player's position in this scoring format; 0 = unranked (no games yet). */

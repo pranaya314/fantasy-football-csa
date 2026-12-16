@@ -74,6 +74,8 @@ public class Matchups {
     private final int week;
     private final Map<String, Game> games;
     private final Set<String> scheduledTeams;
+    /** Games for the weeks after this one: week -> team -> game. Used for the playoff schedule. */
+    private final Map<Integer, Map<String, Game>> laterGames;
     private final String[] teams;
     private final double[][] allowedPerGame;
     private final double[] leagueAverage;
@@ -87,7 +89,15 @@ public class Matchups {
      */
     public Matchups(int week, Map<String, Game> games, Set<String> scheduledTeams,
             Map<String, double[]> allowedTotals, Map<String, Integer> allowedGames) {
+        this(week, games, scheduledTeams, allowedTotals, allowedGames, Map.of());
+    }
+
+    /** Same as above, plus the games for the weeks after this one. */
+    public Matchups(int week, Map<String, Game> games, Set<String> scheduledTeams,
+            Map<String, double[]> allowedTotals, Map<String, Integer> allowedGames,
+            Map<Integer, Map<String, Game>> laterGames) {
         this.week = week;
+        this.laterGames = new HashMap<>(laterGames);
         this.games = new HashMap<>(games);
         this.scheduledTeams = new HashSet<>(scheduledTeams);
         List<String> teamList = new ArrayList<>(allowedTotals.keySet());
@@ -136,6 +146,40 @@ public class Matchups {
 
     public boolean isOnBye(String team) {
         return hasSchedule() && scheduledTeams.contains(team) && !games.containsKey(team);
+    }
+
+    // ---- Any week (this week or a later one) ----------------------------------------
+
+    /** True when we have the schedule for that week. */
+    public boolean hasSchedule(int forWeek) {
+        return forWeek == week ? hasSchedule() : laterGames.containsKey(forWeek) && !laterGames.get(forWeek).isEmpty();
+    }
+
+    /** A team's game in a given week, or null if it's on bye or unknown. */
+    public Game getGame(String team, int forWeek) {
+        if (forWeek == week) {
+            return games.get(team);
+        }
+        Map<String, Game> weekGames = laterGames.get(forWeek);
+        return weekGames == null ? null : weekGames.get(team);
+    }
+
+    public boolean isOnBye(String team, int forWeek) {
+        return hasSchedule(forWeek) && scheduledTeams.contains(team) && getGame(team, forWeek) == null;
+    }
+
+    /** The matchup multiplier for a player in a given week (1.0 when unknown). */
+    public double getMatchupFactorInWeek(Player player, int forWeek) {
+        Game game = getGame(player.getTeam(), forWeek);
+        if (game == null) {
+            return 1.0;
+        }
+        double average = getLeagueAverage(player.getPosition());
+        double allowed = getAllowedPerGame(game.getOpponent(), player.getPosition());
+        if (average <= 0.0 || allowed <= 0.0) {
+            return 1.0;
+        }
+        return Math.max(1.0 - MAX_SWING, Math.min(1.0 + MAX_SWING, allowed / average));
     }
 
     public int getTeamCount() {

@@ -20,6 +20,7 @@ public class ModelTests {
         testProjectionBlendsRecentForm();
         testLineupStartsBestHealthyPlayers();
         testMatchupsAndByes();
+        testPlayoffSchedule();
         testStarsAreNeverBenchedForASlump();
         testWeeklyStartsAreSleepersAndGreatMatchups();
         testForgivingNameSearch();
@@ -384,6 +385,43 @@ public class ModelTests {
                 "TUF", new Matchups.Game("HRD", true, "2026-12-14", "pre_game"),
                 "HRD", new Matchups.Game("TUF", false, "2026-12-14", "pre_game"));
         return new Matchups(14, thisWeek, java.util.Set.of("TST", "EZY", "TUF", "HRD", "BYE"), totals, games);
+    }
+
+    private static void testPlayoffSchedule() {
+        require(java.util.Arrays.equals(PlayoffSchedule.playoffWeeks(12), new int[] {15, 16, 17})
+                        && java.util.Arrays.equals(PlayoffSchedule.playoffWeeks(16), new int[] {16, 17})
+                        && java.util.Arrays.equals(PlayoffSchedule.playoffWeeks(18), new int[] {18}),
+                "The playoff weeks should be what's left of Weeks 15-17 (or Week 18 after that).");
+        // Week 15: TST plays EZY (great); Week 16: TST plays HRD (very tough); Week 17: TST is on bye.
+        String[] defenses = {"EZY", "AAB", "AAC", "AAD", "AAE", "HRD"};
+        double[] wrAllowed = {40, 35, 30, 30, 25, 20};
+        Map<String, double[]> totals = new java.util.HashMap<>();
+        Map<String, Integer> games = new java.util.HashMap<>();
+        for (int i = 0; i < defenses.length; i++) {
+            totals.put(defenses[i], new double[] {40, 50, wrAllowed[i] * 2, 20, 16, 14});
+            games.put(defenses[i], 2);
+        }
+        Map<String, Matchups.Game> week15 = Map.of(
+                "TST", new Matchups.Game("EZY", false, "2026-12-20", "pre_game"),
+                "EZY", new Matchups.Game("TST", true, "2026-12-20", "pre_game"));
+        Map<Integer, Map<String, Matchups.Game>> later = Map.of(
+                16, Map.of("TST", new Matchups.Game("HRD", true, "2026-12-27", "pre_game"),
+                        "HRD", new Matchups.Game("TST", false, "2026-12-27", "pre_game")),
+                17, Map.of("EZY", new Matchups.Game("HRD", true, "2027-01-03", "pre_game"),
+                        "HRD", new Matchups.Game("EZY", false, "2027-01-03", "pre_game")));
+        Matchups matchups = new Matchups(15, week15, java.util.Set.of("TST", "EZY", "HRD"), totals, games, later);
+        Player receiver = formPlayer("wr", "WR", "", 12, 12);
+        PlayoffSchedule schedule = new PlayoffSchedule(List.of(receiver), ScoringFormat.HALF_PPR, matchups);
+        require(schedule.getCell(0, 0).getOpponent().equals("EZY") && schedule.getCell(0, 0).getGrade().equals("great")
+                        && schedule.getCell(0, 0).getProjected() == 15.0,
+                "Week 15 vs the softest defense should be a great matchup with a +25% projection.");
+        require(schedule.getCell(0, 1).getGrade().equals("very tough") && schedule.getCell(0, 1).isHome(),
+                "Week 16 vs the toughest defense should be very tough.");
+        require(schedule.getCell(0, 2).isBye() && schedule.getCell(0, 2).getProjected() == 0.0,
+                "A team missing from a later week's games is on bye that week.");
+        require(String.join(" ", schedule.getNotes()).contains("on bye in Week 17"),
+                "The notes should warn about a playoff bye.");
+        require(schedule.getLineupProjection(0) == 15.0, "The lineup projection should use that week's matchups.");
     }
 
     private static void testMatchupsAndByes() {

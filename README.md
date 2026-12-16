@@ -162,6 +162,12 @@ an unavailable or slow Sleeper API does not block Render's health check.
   note. The page updates every 30 seconds while the tab is open and pauses while the browser
   tab is hidden. The follow list is saved in the browser, and "Add my roster" brings in the
   Start / Sit roster.
+- **Playoff schedule:** `PlayoffSchedule` keeps a 2D array `Cell[player][week]` with each roster
+  player's opponent, matchup grade and projection for the fantasy playoffs (Weeks 15-17, or what's
+  left of them). `Matchups` now also stores later weeks' games from Sleeper's schedule, so it can
+  spot playoff byes. It also gives each player an outlook (Great to Very tough) and builds your best
+  lineup's projection for each week. API: `GET /api/schedule?ids=...&format=PPR`; shown on the My
+  roster tab.
 - **Injured players:** `Player.isUnavailable()` reads Sleeper's injury report (Out, IR, Doubtful,
   PUP, Suspended; Questionable still counts as able to play). Unavailable players keep their
   season rating but get the verdict `OUT THIS WEEK` on every tab, matching Start / Sit. The injury

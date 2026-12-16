@@ -66,6 +66,8 @@ public class Main {
                 serveWaivers(exchange);
             } else if (path.equals("/api/trade")) {
                 serveTrade(exchange);
+            } else if (path.equals("/api/schedule")) {
+                serveSchedule(exchange);
             } else if (path.equals("/api/lineup")) {
                 serveLineup(exchange);
             } else if (path.equals("/api/startsit")) {
@@ -313,6 +315,70 @@ public class Main {
             json.append('}');
         }
         json.append("]}");
+    }
+
+    /** Your roster's fantasy-playoff schedule: each player's opponents and matchup grades by week. */
+    private static void serveSchedule(HttpExchange exchange) throws IOException {
+        if (!exchange.getRequestMethod().equals("GET")) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
+        ScoringFormat format = parseFormat(query.getOrDefault("format", DEFAULT_FORMAT));
+        List<String> ids = parseIds(query.getOrDefault("ids", ""));
+        if (ids.size() > StartSitAdvisor.MAX_ROSTER) {
+            throw new IllegalArgumentException("A roster can have at most "
+                    + StartSitAdvisor.MAX_ROSTER + " players.");
+        }
+        PlayerSnapshot snapshot = snapshotFor(query);
+        List<Player> roster = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String id : ids) {
+            Player player = snapshot.findPlayer(id);
+            if (player != null && seen.add(id)) {
+                roster.add(player);
+            }
+        }
+        Matchups matchups = database.getMatchups();
+        PlayoffSchedule schedule = new PlayoffSchedule(roster, format, matchups);
+        int[] weeks = schedule.getWeeks();
+        StringBuilder json = new StringBuilder("{\"week\":").append(matchups.getWeek())
+                .append(",\"loading\":").append(database.isLoading())
+                .append(",\"weeks\":[");
+        for (int col = 0; col < weeks.length; col++) {
+            json.append(col == 0 ? "" : ",").append(weeks[col]);
+        }
+        json.append("],\"lineup\":[");
+        for (int col = 0; col < weeks.length; col++) {
+            json.append(col == 0 ? "" : ",").append(number(schedule.getLineupProjection(col)));
+        }
+        json.append("],\"notes\":[");
+        List<String> notes = schedule.getNotes();
+        for (int i = 0; i < notes.size(); i++) {
+            json.append(i == 0 ? "" : ",").append('"').append(escape(notes.get(i))).append('"');
+        }
+        json.append("],\"players\":[");
+        for (int row = 0; row < roster.size(); row++) {
+            Player player = roster.get(row);
+            json.append(row == 0 ? "" : ",").append("{\"id\":\"").append(escape(player.getId()))
+                    .append("\",\"name\":\"").append(escape(player.getName()))
+                    .append("\",\"position\":\"").append(escape(player.getPosition()))
+                    .append("\",\"team\":\"").append(escape(player.getTeam()))
+                    .append("\",\"outlook\":\"").append(schedule.getOutlook(row))
+                    .append("\",\"games\":[");
+            for (int col = 0; col < weeks.length; col++) {
+                PlayoffSchedule.Cell cell = schedule.getCell(row, col);
+                json.append(col == 0 ? "" : ",").append("{\"week\":").append(cell.getWeek())
+                        .append(",\"opponent\":\"").append(escape(cell.getOpponent()))
+                        .append("\",\"home\":").append(cell.isHome())
+                        .append(",\"bye\":").append(cell.isBye())
+                        .append(",\"grade\":\"").append(cell.getGrade())
+                        .append("\",\"projected\":").append(number(cell.getProjected())).append('}');
+            }
+            json.append("]}");
+        }
+        json.append("]}");
+        sendJson(exchange, 200, json.toString());
     }
 
     /** Your roster in, your best lineup and bench out, each with an explanation. */

@@ -209,6 +209,23 @@
         .trade-cat-bar.good { background:#34d399; } .trade-cat-bar.bad { background:#f87171; } .trade-cat-bar.even { background:#94a3b8; }
         .trade-cat-lean { text-align:right; font-weight:700; } .trade-cat-lean.good { color:#6ee7b7; } .trade-cat-lean.bad { color:#fca5a5; } .trade-cat-lean.even { color:#cbd5e1; }
         @media (max-width: 575.98px) { .trade-score { grid-template-columns:1fr; } .trade-cat { grid-template-columns:6.5rem minmax(0,1fr) 6.5rem; } }
+        .playoff-wrap { margin-top:2rem; }
+        .playoff-notes { margin:0 0 1rem; padding-left:1.1rem; display:grid; gap:.35rem; color:#d7dfea; font-size:.88rem; }
+        .playoff-scroll { overflow-x:auto; border:1px solid var(--line); border-radius:14px; }
+        .playoff-table { width:100%; border-collapse:collapse; font-size:.82rem; min-width:34rem; }
+        .playoff-table th, .playoff-table td { padding:.55rem .7rem; border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; }
+        .playoff-table thead th { color:var(--muted); font-size:.7rem; letter-spacing:.1em; text-transform:uppercase; background:#0c121d; }
+        .playoff-table tbody tr:last-child td { border-bottom:0; }
+        .playoff-table tfoot td { background:#0c121d; font-weight:700; }
+        .playoff-table .pname { font-weight:700; color:#fff; white-space:nowrap; }
+        .playoff-table .pmeta { color:var(--muted); font-size:.75rem; }
+        .playoff-game { display:flex; flex-direction:column; gap:.2rem; }
+        .playoff-game .opp { color:#f3f6fb; font-weight:700; white-space:nowrap; }
+        .playoff-game .proj { color:var(--muted); font-size:.75rem; }
+        .outlook { display:inline-block; padding:.15rem .5rem; border-radius:999px; font-size:.72rem; font-weight:800; white-space:nowrap; }
+        .outlook-Great, .outlook-Good { background:rgba(52,211,153,.14); color:#6ee7b7; }
+        .outlook-Mixed, .outlook-Unknown { background:rgba(148,163,184,.14); color:#cbd5e1; }
+        .outlook-Tough, .outlook-Very-tough { background:rgba(248,113,113,.14); color:#fca5a5; }
         .trade-why { margin-top:1rem; padding-top:.9rem; border-top:1px solid var(--line); }
         .trade-reasons { margin:0; padding-left:1.1rem; display:grid; gap:.4rem; color:#d7dfea; font-size:.88rem; line-height:1.55; }
         .trade-reasons li::marker { color:var(--muted); }
@@ -388,6 +405,18 @@
         <div class="roster-summary" id="myroster-summary"></div>
         <div id="myroster-list" aria-live="polite"></div>
         <p class="footer-note mt-2 mb-0" id="myroster-note"></p>
+
+        <div class="playoff-wrap d-none" id="playoff-section">
+            <div class="section-head mb-2">
+                <div>
+                    <div class="eyebrow mb-1">Fantasy playoffs</div>
+                    <h2>Playoff schedule</h2>
+                    <div class="waiver-legend mt-1">Each player's opponent in the fantasy playoffs, graded by how many points that defense gives up to his position. Projections include the matchup.</div>
+                </div>
+            </div>
+            <ul class="playoff-notes" id="playoff-notes"></ul>
+            <div class="playoff-scroll"><table class="playoff-table" id="playoff-table"></table></div>
+        </div>
     </section>
 
     <section id="live-view" class="d-none" aria-label="Live game day">
@@ -1362,6 +1391,47 @@
         } catch (error) {
             if (request === myRosterRequest) $("#myroster-note").textContent = `Couldn't load this week's calls: ${error.message}`;
         }
+        refreshPlayoffSchedule();
+    }
+
+    // ---- Playoff schedule (on the My roster tab) ----------------------------------------
+    let playoffRequest = 0;
+    async function refreshPlayoffSchedule() {
+        const request = ++playoffRequest;
+        if (!roster.length) { $("#playoff-section").classList.add("d-none"); return; }
+        try {
+            const response = await fetch(apiUrl("/api/schedule", new URLSearchParams({ ids: roster.join(","), format: $("#format").value })));
+            const data = await response.json();
+            if (request !== playoffRequest) return;
+            if (!response.ok) throw new Error(data.error || `Schedule returned HTTP ${response.status}`);
+            if (data.loading) { window.setTimeout(refreshPlayoffSchedule, 3000); return; }
+            renderPlayoffSchedule(data);
+        } catch (error) {
+            if (request !== playoffRequest) return;
+            $("#playoff-section").classList.remove("d-none");
+            $("#playoff-notes").innerHTML = `<li>Couldn't load the playoff schedule: ${esc(error.message)}</li>`;
+            $("#playoff-table").innerHTML = "";
+        }
+    }
+
+    function renderPlayoffSchedule(data) {
+        if (!data.players.length) { $("#playoff-section").classList.add("d-none"); return; }
+        $("#playoff-section").classList.remove("d-none");
+        $("#playoff-notes").innerHTML = data.notes.map((note) => `<li>${esc(note)}</li>`).join("");
+        const order = ROSTER_POSITIONS;
+        const players = [...data.players].sort((a, b) => order.indexOf(a.position) - order.indexOf(b.position));
+        const head = `<thead><tr><th>Player</th>${data.weeks.map((week) => `<th>Week ${week}</th>`).join("")}<th>Outlook</th></tr></thead>`;
+        const cell = (game) => {
+            if (game.bye) return `<td><div class="playoff-game"><span class="opp">BYE</span><span class="verdict verdict-loss">NO GAME</span></div></td>`;
+            if (!game.opponent) return `<td><div class="playoff-game"><span class="opp muted">TBD</span><span class="proj">${ratingText(game.projected)} pts</span></div></td>`;
+            return `<td><div class="playoff-game"><span class="opp">${game.home ? "vs" : "@"} ${esc(game.opponent)}</span>
+                <span class="verdict ${gradeClass(game.grade)}">${esc(game.grade.toUpperCase())}</span>
+                <span class="proj">${ratingText(game.projected)} pts</span></div></td>`;
+        };
+        const rows = players.map((player) => `<tr><td><div class="pname">${esc(player.name)}</div><div class="pmeta">${esc(player.position)} · ${esc(player.team)}</div></td>
+            ${player.games.map(cell).join("")}<td><span class="outlook outlook-${esc(player.outlook.replace(" ", "-"))}">${esc(player.outlook)}</span></td></tr>`).join("");
+        const foot = `<tfoot><tr><td>Your best lineup</td>${data.lineup.map((points) => `<td>${ratingText(points)} pts</td>`).join("")}<td></td></tr></tfoot>`;
+        $("#playoff-table").innerHTML = head + `<tbody>${rows}</tbody>` + foot;
     }
 
     function renderMyRoster(lineup) {
@@ -1372,6 +1442,7 @@
         $("#myroster-clear").disabled = !roster.length;
         $("#myroster-startsit").disabled = !roster.length;
         if (!roster.length) {
+            $("#playoff-section").classList.add("d-none");
             $("#myroster-summary").innerHTML = "";
             $("#myroster-note").textContent = "";
             $("#myroster-list").innerHTML = '<div class="trade-empty">Your roster is empty. Search above, or open any player and tap <b>My roster</b>, to add the players on your fantasy team.</div>';
